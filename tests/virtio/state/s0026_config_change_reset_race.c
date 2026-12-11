@@ -41,6 +41,8 @@ static test_result_t test_config_change_reset_race(struct virtio_dev *dev)
         while (tries-- > 0 && cfg->device_status != 0)
             usleep(1000);
 
+        cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+        __sync_synchronize();
         cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
         __sync_synchronize();
 

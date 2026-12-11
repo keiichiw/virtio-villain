@@ -17,8 +17,10 @@ static test_result_t test_features_ok_rejected(struct virtio_dev *dev)
     /* Reset the device */
     virtio_pci_reset(dev);
 
-    /* ACKNOWLEDGE + DRIVER */
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
+    /* ACKNOWLEDGE then DRIVER */
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
 
     /*

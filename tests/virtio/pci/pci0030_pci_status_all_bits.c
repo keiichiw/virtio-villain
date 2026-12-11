@@ -33,7 +33,9 @@ static test_result_t test_pci_status_all_bits(struct virtio_dev *dev)
         TWEDGED("cfg->device_status != 0");
 
     /* Re-init to verify recovery */
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
     usleep(5000);
 

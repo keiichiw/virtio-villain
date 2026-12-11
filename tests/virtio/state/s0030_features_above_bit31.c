@@ -16,7 +16,9 @@ static test_result_t test_features_above_bit31(struct virtio_dev *dev)
     /* Reset */
     virtio_pci_reset(dev);
 
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
 
     /* Read what device offers in page 1 */
@@ -55,7 +57,9 @@ static test_result_t test_features_above_bit31(struct virtio_dev *dev)
     /* Reset and try again with only offered bits */
     virtio_pci_reset(dev);
 
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
 
     cfg->driver_feature_select = 0;

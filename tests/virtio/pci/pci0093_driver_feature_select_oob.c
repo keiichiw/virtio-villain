@@ -16,7 +16,9 @@ static test_result_t test(struct virtio_dev *dev, struct vring *vr)
     volatile struct virtio_pci_common_cfg *cfg = dev->common;
 
     virtio_pci_reset(dev);
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
 
     cfg->driver_feature_select = 0xFFFE;
@@ -32,9 +34,15 @@ static test_result_t test(struct virtio_dev *dev, struct vring *vr)
     if (cfg->driver_feature != 0)
         TFAIL("driver_feature hi non zero after OOB select write");
 
+    cfg->driver_feature_select = 1;
+    cfg->driver_feature = virtio_pci_base_features_hi(dev);
+    __sync_synchronize();
+
     cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;
     __sync_synchronize();
     usleep(1000);
+    if (!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK))
+        TFAIL("base feature negotiation rejected after OOB select write");
     cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
     return TEST_PASS;
 }

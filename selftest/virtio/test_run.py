@@ -5424,6 +5424,411 @@ def test_unit_spec_violation_non_device_dir_allows_5x():
 
 
 # ---------------------------------------------------------------------------
+# Manual re-initialization order guard (OASIS VIRTIO section 3.1.1).
+#
+# After a device reset, drivers must set ACKNOWLEDGE before DRIVER and
+# before reading device features. This guard checks Virtio C test sources
+# so combined post-reset writes or premature feature reads do not return.
+
+_C_NOISE_RE = re.compile(
+    r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
+    re.DOTALL,
+)
+_PAREN_ARG = r"(?:[^();]|\((?:[^();]|\([^();]*\))*\))+"
+_REINIT_TOKEN_RE = re.compile(
+    r"(?P<init>\bvirtio_(?:pci_init(?:_features|_packed)?|"
+    r"mmio_init(?:_features)?)\s*\()"
+    r"|(?P<reset>\bvirtio_(?:pci|mmio)_reset\s*\()"
+    r"|(?P<status>(?:->|\.)device_status\s*(?P<op>\|?=)(?!=)\s*(?P<rhs>[^;]+);)"
+    r"|(?P<mmio8>\brig_mmio_write8\s*\(\s*&\s*[^,]+(?:->|\.)device_status\s*,"
+    r"\s*(?P<m8rhs>" + _PAREN_ARG + r")\))"
+    r"|(?P<mmio32>\b(?:rig_mmio_write32|virtio_mmio_write32|mmio_write32)\s*\("
+    r"[^,]+,\s*VIRTIO_MMIO_STATUS\s*,\s*(?P<m32rhs>" + _PAREN_ARG + r")\))"
+    r"|(?P<feat>(?:(?:->|\.)(?:device_feature_select|device_feature)\b"
+    r"|\b(?:virtio_pci_feature_offered|virtio_pci_base_features_hi|"
+    r"vv_offered_features)\s*\())"
+    r"|(?P<mmiofeat>\bVIRTIO_MMIO_DEVICE_FEATURES(?:_SEL)?\b)"
+    r"|(?P<lbrace>\{)|(?P<rbrace>\})",
+    re.DOTALL,
+)
+_NUM_TERM_RE = re.compile(r"(?:0[xX][0-9a-fA-F]+|0[bB][01]+|0[0-7]+|\d+)[uUlL]*")
+_CAST_RE = re.compile(r"^\(\s*[A-Za-z_][\w\s\*]*\)\s*(?=\S)(?![|&,\)])")
+_EXIT_STMT_RE = re.compile(
+    r"^(?:return\b|TFAIL\s*\(|TREJECT\s*\(|TWEDGED\s*\(|TSKIP\s*\()"
+)
+_DEFINED_STATUS_MASK = 0xDF
+
+
+def _strip_c_comments_and_strings(text):
+    def repl(match):
+        token = match.group(0)
+        newlines = "\n" * token.count("\n")
+        if token.startswith('"'):
+            return '""' + newlines
+        if token.startswith("'"):
+            return "''" + newlines
+        return newlines
+
+    return _C_NOISE_RE.sub(repl, text)
+
+
+def _parse_c_int(term):
+    raw = term.rstrip("uUlL")
+    if raw.lower().startswith("0x"):
+        return int(raw, 16)
+    if raw.lower().startswith("0b"):
+        return int(raw, 2)
+    if len(raw) > 1 and raw.startswith("0"):
+        return int(raw, 8)
+    return int(raw, 10)
+
+
+def _strip_casts_and_parens(expr):
+    prev = None
+    s = expr
+    while prev != s:
+        prev = s
+        s = _CAST_RE.sub("", s.strip()).strip()
+        if s.startswith("(") and s.endswith(")"):
+            depth = 0
+            balanced = True
+            for i, ch in enumerate(s):
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0 and i != len(s) - 1:
+                        balanced = False
+                        break
+            if balanced and depth == 0:
+                s = s[1:-1].strip()
+    return s
+
+
+_CTRL_KW = {"if", "for", "while", "switch", "else", "do"}
+
+
+def _is_ctrl_block(clean, brace_pos):
+    i = brace_pos - 1
+    while i >= 0 and clean[i].isspace():
+        i -= 1
+    if i < 0:
+        return False
+    if clean[i] == ")":
+        depth = 1
+        i -= 1
+        while i >= 0 and depth > 0:
+            if clean[i] == ")":
+                depth += 1
+            elif clean[i] == "(":
+                depth -= 1
+            i -= 1
+        while i >= 0 and clean[i].isspace():
+            i -= 1
+    end = i + 1
+    while i >= 0 and (clean[i].isalnum() or clean[i] == "_"):
+        i -= 1
+    return clean[i + 1:end] in _CTRL_KW
+
+
+def _function_spans(clean):
+    spans = []
+    depth = 0
+    chunk_start = 0
+    top_is_ctrl = False
+    for i, ch in enumerate(clean):
+        if ch == "{":
+            if depth == 0:
+                top_is_ctrl = _is_ctrl_block(clean, i)
+            depth += 1
+        elif ch == "}":
+            if depth > 0:
+                depth -= 1
+                if depth == 0 and not top_is_ctrl:
+                    spans.append((chunk_start, i + 1))
+                    chunk_start = i + 1
+    if chunk_start < len(clean):
+        spans.append((chunk_start, len(clean)))
+    return spans or [(0, len(clean))]
+
+
+def _status_bits(rhs):
+    expr = _strip_casts_and_parens(rhs)
+    is_zero = (_NUM_TERM_RE.fullmatch(expr) is not None
+               and _parse_c_int(expr) == 0)
+    ack = drv = fok = dok = False
+    has_reserved = False
+    for raw_term in expr.split("|"):
+        term = _strip_casts_and_parens(raw_term)
+        if not term or "~" in term:
+            continue
+        if re.search(r"\bVIRTIO_(?:MMIO_)?STATUS_ACKNOWLEDGE\b", term):
+            ack = True
+        if re.search(r"\bVIRTIO_(?:MMIO_)?STATUS_DRIVER\b", term):
+            drv = True
+        if re.search(r"\bVIRTIO_(?:MMIO_)?STATUS_DRIVER_OK\b", term):
+            dok = True
+        if re.search(r"\bVIRTIO_(?:MMIO_)?STATUS_FEATURES_OK\b", term):
+            fok = True
+        if _NUM_TERM_RE.fullmatch(term):
+            val = _parse_c_int(term)
+            ack = ack or bool(val & 1)
+            drv = drv or bool(val & 2)
+            dok = dok or bool(val & 4)
+            fok = fok or bool(val & 8)
+            if val & ~_DEFINED_STATUS_MASK:
+                has_reserved = True
+    return is_zero, ack, drv, fok, dok, has_reserved
+
+
+def _block_always_exits(body):
+    out = []
+    depth = 0
+    for ch in body:
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            if depth > 0:
+                depth -= 1
+                if depth == 0:
+                    out.append(";")
+        elif depth == 0:
+            out.append(ch)
+    stmts = [s.strip() for s in "".join(out).split(";") if s.strip()]
+    return bool(stmts and _EXIT_STMT_RE.match(stmts[-1]))
+
+
+def manual_reinit_violations(text):
+    """Return a list of section 3.1.1 manual re-init violations in C source."""
+    clean = _strip_c_comments_and_strings(text)
+    problems = []
+    for start, end in _function_spans(clean):
+        chunk = clean[start:end]
+        state = "INIT"
+        block_stack = []
+        for match in _REINIT_TOKEN_RE.finditer(chunk):
+            line = clean[:start + match.start()].count("\n") + 1
+            kind = match.lastgroup
+            if kind == "lbrace":
+                saved = state if _is_ctrl_block(clean, start + match.start()) else None
+                block_stack.append((match.start(), saved))
+            elif kind == "rbrace":
+                if block_stack:
+                    open_pos, saved = block_stack.pop()
+                    if saved is not None and _block_always_exits(
+                            chunk[open_pos + 1:match.start()]):
+                        state = saved
+            elif kind == "init":
+                state = "FEATURES_OK"
+            elif kind == "reset":
+                state = "RESET"
+            elif kind in ("status", "mmio8", "mmio32"):
+                if kind == "status":
+                    rhs = match.group("rhs")
+                    is_assign = match.group("op") == "="
+                elif kind == "mmio8":
+                    rhs = match.group("m8rhs")
+                    is_assign = True
+                else:
+                    rhs = match.group("m32rhs")
+                    is_assign = True
+                is_zero, ack, drv, fok, dok, has_res = _status_bits(rhs)
+                if is_zero and is_assign:
+                    state = "RESET"
+                elif state == "RESET":
+                    if ack and drv:
+                        problems.append(
+                            f"L{line}: combines ACKNOWLEDGE and DRIVER "
+                            "after reset")
+                        state = ("DRIVER_OK" if dok
+                                 else "FEATURES_OK" if fok else "DRIVER")
+                    elif ack and (fok or dok):
+                        problems.append(
+                            f"L{line}: combines ACKNOWLEDGE with later "
+                            "status bits after reset")
+                        state = "DRIVER_OK" if dok else "FEATURES_OK"
+                    elif ack:
+                        state = "ACK"
+                    elif dok:
+                        state = "DRIVER_OK"
+                    elif fok:
+                        state = "FEATURES_OK"
+                elif state == "ACK":
+                    if drv and not (fok or dok):
+                        state = "DRIVER"
+                    elif drv and (fok or dok):
+                        problems.append(
+                            f"L{line}: combines DRIVER with later status bits "
+                            "after ACKNOWLEDGE")
+                        state = "DRIVER_OK" if dok else "FEATURES_OK"
+                    elif dok:
+                        state = "DRIVER_OK"
+                    elif fok:
+                        state = "FEATURES_OK"
+                elif state == "DRIVER":
+                    if fok and dok and not has_res:
+                        problems.append(
+                            f"L{line}: combines FEATURES_OK and DRIVER_OK")
+                        state = "DRIVER_OK"
+                    elif dok:
+                        state = "DRIVER_OK"
+                    elif fok:
+                        state = "FEATURES_OK"
+                else:
+                    if dok:
+                        state = "DRIVER_OK"
+                    elif fok:
+                        state = "FEATURES_OK"
+            elif kind in ("feat", "mmiofeat") and state in ("RESET", "ACK"):
+                problems.append(
+                    f"L{line}: reads device features before ACKNOWLEDGE "
+                    "and DRIVER")
+    return problems
+
+
+def test_manual_reinit_order_consistent():
+    """Manual post-reset init in Virtio C sources follows section 3.1.1."""
+    scan_roots = (
+        (os.path.join(TESTS_DIR, "virtio"), (".c",)),
+        (os.path.join(ROOT_DIR, "include", "virtio"), (".h",)),
+        (os.path.join(ROOT_DIR, "lib", "virtio"), (".c",)),
+    )
+    problems = []
+    for scan_dir, exts in scan_roots:
+        for root, _dirs, files in os.walk(scan_dir):
+            for fn in sorted(files):
+                if not fn.endswith(exts):
+                    continue
+                path = os.path.join(root, fn)
+                with open(path) as fh:
+                    reasons = manual_reinit_violations(fh.read())
+                for reason in reasons:
+                    rel = os.path.relpath(path, ROOT_DIR)
+                    problems.append(f"{rel}: {reason}")
+    assert not problems, (
+        "manual re-init order defects:\n  " + "\n  ".join(sorted(problems)))
+
+
+def test_unit_manual_reinit_catches_combined_status_writes():
+    cases = [
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | "
+         "VIRTIO_STATUS_DRIVER;\n"),
+        ("cfg->device_status = 0;\n"
+         "cfg->device_status = 1 | 2;\n"),
+        ("cfg->device_status = 0x00;\n"
+         "cfg->device_status = 03;\n"),
+        ("cfg->device_status = (uint8_t)0;\n"
+         "cfg->device_status = (uint8_t)(1 | 2);\n"),
+        ("virtio_pci_reset(dev);\n"
+         "rig_mmio_write8(&cfg->device_status, "
+         "(uint8_t)(VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER));\n"),
+        ("mmio_write32(dev, VIRTIO_MMIO_STATUS, 0);\n"
+         "mmio_write32(dev, VIRTIO_MMIO_STATUS, "
+         "VIRTIO_MMIO_STATUS_ACKNOWLEDGE | VIRTIO_MMIO_STATUS_DRIVER);\n"),
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER | "
+         "VIRTIO_STATUS_FEATURES_OK;\n"),
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | "
+         "VIRTIO_STATUS_FEATURES_OK;\n"),
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"
+         "cfg->device_status |= VIRTIO_STATUS_FEATURES_OK | "
+         "VIRTIO_STATUS_DRIVER_OK;\n"),
+    ]
+    for src in cases:
+        assert manual_reinit_violations(src), f"missed violation in:\n{src}"
+
+
+def test_unit_manual_reinit_catches_feature_read_before_driver():
+    cases = [
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_feature_select = 1;\n"
+         "uint32_t f = cfg->device_feature;\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"),
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "uint32_t hi = virtio_pci_base_features_hi(dev);\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"),
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "if (virtio_pci_feature_offered(dev, 0)) {}\n"),
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "unsigned __int128 off = vv_offered_features(dev);\n"),
+        ("mmio_write32(dev, VIRTIO_MMIO_STATUS, 0);\n"
+         "mmio_write32(dev, VIRTIO_MMIO_STATUS, "
+         "VIRTIO_MMIO_STATUS_ACKNOWLEDGE);\n"
+         "mmio_write32(dev, VIRTIO_MMIO_DEVICE_FEATURES_SEL, 0);\n"),
+    ]
+    for src in cases:
+        assert manual_reinit_violations(src), f"missed violation in:\n{src}"
+
+
+def test_unit_manual_reinit_accepts_valid_and_negative_test_patterns():
+    valid_cases = [
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"
+         "cfg->device_feature_select = 0;\n"
+         "uint32_t f = cfg->device_feature;\n"
+         "cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;\n"),
+        ("cfg->device_status = 0;\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | "
+         "VIRTIO_STATUS_DRIVER;\n"
+         "cfg->device_feature_select = 0;\n"),
+        # Local variables named device_feature must not trigger a violation.
+        ("virtio_pci_reset(dev);\n"
+         "uint32_t device_feature = 0;\n"
+         "(void)device_feature;\n"),
+        # Separate functions must not leak reset state across boundaries.
+        ("static void helper(struct virtio_dev *dev) {\n"
+         "    virtio_pci_reset(dev);\n"
+         "}\n"
+         "static void caller(struct virtio_dev *dev) {\n"
+         "    uint32_t f = dev->common->device_feature;\n"
+         "    (void)f;\n"
+         "}\n"),
+        # Deliberate negative tests skipping ACKNOWLEDGE or setting 0xFFFFFFFF.
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_DRIVER;\n"),
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_DRIVER_OK;\n"),
+        ("mmio_write32(dev, VIRTIO_MMIO_STATUS, 0);\n"
+         "mmio_write32(dev, VIRTIO_MMIO_STATUS, "
+         "VIRTIO_MMIO_STATUS_ACKNOWLEDGE);\n"
+         "mmio_write32(dev, VIRTIO_MMIO_STATUS, "
+         "VIRTIO_MMIO_STATUS_ACKNOWLEDGE | VIRTIO_MMIO_STATUS_DRIVER);\n"
+         "mmio_write32(dev, VIRTIO_MMIO_STATUS, 0xFFFFFFFF);\n"),
+        # MMIO reset followed by virtio_mmio_init() leaves device in FEATURES_OK.
+        ("virtio_mmio_reset(dev);\n"
+         "if (virtio_mmio_init(dev) < 0) return TEST_FAIL;\n"
+         "mmio_write32(dev, VIRTIO_MMIO_STATUS, "
+         "VIRTIO_MMIO_STATUS_ACKNOWLEDGE | VIRTIO_MMIO_STATUS_DRIVER | "
+         "VIRTIO_MMIO_STATUS_FEATURES_OK | VIRTIO_MMIO_STATUS_DRIVER_OK);\n"),
+        # Early-return branch setting status does not poison fallthrough state.
+        ("static test_result_t f(struct virtio_dev *dev) {\n"
+         "    virtio_pci_reset(dev);\n"
+         "    if (abort_early) {\n"
+         "        cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "        return TEST_SKIP;\n"
+         "    }\n"
+         "    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "    cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"
+         "    return TEST_PASS;\n"
+         "}\n"),
+    ]
+    for src in valid_cases:
+        assert manual_reinit_violations(src) == [], (
+            f"false positive on:\n{src}")
+
+
+# ---------------------------------------------------------------------------
 
 def main():
     setup()

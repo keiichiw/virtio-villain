@@ -16,7 +16,9 @@ static test_result_t test_version_1_negotiation(struct virtio_dev *dev)
     virtio_pci_reset(dev);
 
     /* Check device offers VERSION_1 */
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
 
     cfg->device_feature_select = 1; /* bits 32-63 */
@@ -46,7 +48,9 @@ static test_result_t test_version_1_negotiation(struct virtio_dev *dev)
     /* Now test NOT accepting VERSION_1 */
     virtio_pci_reset(dev);
 
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
 
     /* Accept nothing */

@@ -20,6 +20,11 @@ static test_result_t test_packed_access_platform_no_iommu(struct virtio_dev *dev
 
     virtio_pci_reset(dev);
 
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
+    __sync_synchronize();
+
     cfg->device_feature_select = 1; /* bits 32..63 */
     __sync_synchronize();
     uint32_t offered = cfg->device_feature;
@@ -28,9 +33,6 @@ static test_result_t test_packed_access_platform_no_iommu(struct virtio_dev *dev
                     (1U << (VIRTIO_F_RING_PACKED % 32));
     if ((offered & need) != need)
         return TEST_SKIP; /* platform flag or packed ring not offered */
-
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
-    __sync_synchronize();
 
     cfg->driver_feature_select = 1;
     __sync_synchronize();

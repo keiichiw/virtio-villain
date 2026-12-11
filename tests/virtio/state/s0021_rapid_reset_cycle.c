@@ -19,8 +19,10 @@ static test_result_t test_rapid_reset_cycle(struct virtio_dev *dev)
         __sync_synchronize();
         /* Don't wait for completion - immediately proceed */
 
-        /* ACKNOWLEDGE + DRIVER */
-        cfg->device_status = 1 | 2;
+        /* ACKNOWLEDGE then DRIVER (explicit writes avoid RMW race with reset) */
+        cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+        __sync_synchronize();
+        cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
         __sync_synchronize();
 
         /* Accept offered word 0 and the base transport features. */
@@ -34,18 +36,23 @@ static test_result_t test_rapid_reset_cycle(struct virtio_dev *dev)
         __sync_synchronize();
 
         /* FEATURES_OK */
-        cfg->device_status = 1 | 2 | 8;
+        cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER |
+                             VIRTIO_STATUS_FEATURES_OK;
         __sync_synchronize();
 
         /* DRIVER_OK */
-        cfg->device_status = 1 | 2 | 8 | 4;
+        cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER |
+                             VIRTIO_STATUS_FEATURES_OK |
+                             VIRTIO_STATUS_DRIVER_OK;
         __sync_synchronize();
     }
 
     /* Final cycle: actually do I/O to verify device is functional */
     virtio_pci_reset(dev);
 
-    cfg->device_status = 1 | 2;
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
     cfg->device_feature_select = 0;
     __sync_synchronize();
@@ -55,12 +62,12 @@ static test_result_t test_rapid_reset_cycle(struct virtio_dev *dev)
     cfg->driver_feature_select = 1;
     cfg->driver_feature = virtio_pci_base_features_hi(dev);
     __sync_synchronize();
-    cfg->device_status = 1 | 2 | 8;
+    cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;
     __sync_synchronize();
     usleep(1000);
-    if (!(cfg->device_status & 8))
-        TREJECT("!(cfg->device_status & 8)");
-    cfg->device_status = 1 | 2 | 8 | 4;
+    if (!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK))
+        TREJECT("!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK)");
+    cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
     __sync_synchronize();
 
     struct vring tvr;

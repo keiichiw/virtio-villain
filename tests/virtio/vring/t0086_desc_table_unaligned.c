@@ -15,7 +15,9 @@ static test_result_t test_desc_table_unaligned(struct virtio_dev *dev)
     /* Reset */
     virtio_pci_reset(dev);
 
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
     cfg->driver_feature_select = 0;
     cfg->driver_feature = 0;
@@ -26,7 +28,7 @@ static test_result_t test_desc_table_unaligned(struct virtio_dev *dev)
     usleep(5000);
 
     if (!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK))
-        return TEST_SKIP;
+        TFAIL("base feature negotiation rejected after reset");
 
     /* Allocate pages for queue structures */
     void *page = rig_alloc_pages(4);
