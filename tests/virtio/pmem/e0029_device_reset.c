@@ -27,12 +27,18 @@ static test_result_t test_pmem_reset_flush(struct virtio_dev *dev)
     usleep(1000);
     if (!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK))
         TREJECT("FEATURES_OK rejected after reset");
-    cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
-    __sync_synchronize();
+    uint16_t qsize = virtio_pci_queue_size_clamp(dev, 0, 16);
+    if (qsize == 0)
+        TFAIL("queue 0 unavailable after reset");
+    if (qsize < 2)
+        return TEST_SKIP;
 
     struct vring tvr;
-    if (vring_alloc(&tvr, 16) < 0) return TEST_SKIP;
+    vring_alloc(&tvr, qsize);
     vring_attach(dev, &tvr, 0);
+
+    cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
+    __sync_synchronize();
 
     struct virtio_pmem_req  *req  = rig_alloc_pages(1);
     struct virtio_pmem_resp *resp = rig_alloc_pages(1);

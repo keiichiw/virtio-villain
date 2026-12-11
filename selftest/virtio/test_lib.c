@@ -445,6 +445,32 @@ static void test_base_features(void)
           "base features exclude packed rings and other optional features");
 }
 
+static void test_queue_size_clamp(void)
+{
+    struct virtio_pci_common_cfg cfg = {0};
+    struct virtio_dev dev = { .common = &cfg };
+
+    cfg.queue_size = 0;
+    CHECK(virtio_pci_queue_size_clamp(&dev, 2, 16) == 0 &&
+          cfg.queue_select == 2,
+          "queue size clamp selects queue and returns zero when unavailable");
+
+    cfg.queue_size = 8;
+    CHECK(virtio_pci_queue_size_clamp(&dev, 0, 16) == 8 &&
+          cfg.queue_select == 0,
+          "queue size clamp caps requested size to advertised limit");
+
+    cfg.queue_size = 16;
+    CHECK(virtio_pci_queue_size_clamp(&dev, 1, 16) == 16 &&
+          cfg.queue_select == 1,
+          "queue size clamp preserves exact advertised limit");
+
+    cfg.queue_size = 64;
+    CHECK(virtio_pci_queue_size_clamp(&dev, 3, 16) == 16 &&
+          cfg.queue_select == 3,
+          "queue size clamp keeps caller cap when device advertises more");
+}
+
 /* --- Test registry --- */
 
 static void test_registry(void)
@@ -626,6 +652,7 @@ int main(void)
             test_perf_multi_queue_accounting();
     test_registry();
     test_base_features();
+    test_queue_size_clamp();
     int ok = (tests_passed == tests_run);
     const char *tag = ok ? c_pass : c_fail;
     printf("\n%sselftest/lib: %d/%d passed%s\n",

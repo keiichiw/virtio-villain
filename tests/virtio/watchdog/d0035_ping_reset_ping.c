@@ -47,8 +47,12 @@ static test_result_t test_watchdog_reset_ping(struct virtio_dev *dev,
     if (!features_ok)
         TFAIL("feature negotiation rejected after reset");
 
+    uint16_t qsize = virtio_pci_queue_size_clamp(dev, 0, 16);
+    if (qsize == 0)
+        TFAIL("queue 0 unavailable after reset");
+
     struct vring nv;
-    vring_alloc(&nv, 16);
+    vring_alloc(&nv, qsize);
     vring_attach(dev, &nv, 0);
     cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
     __sync_synchronize();
