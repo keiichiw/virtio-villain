@@ -40,14 +40,20 @@ static test_result_t test_features_all_bits(struct virtio_dev *dev)
         TREJECT("!(status & VIRTIO_STATUS_FEATURES_OK)");
     }
 
-    /* Device accepted - proceed to DRIVER_OK and do a simple I/O */
-    cfg->device_status = status | VIRTIO_STATUS_DRIVER_OK;
-    __sync_synchronize();
+    /* Set up a simple queue before DRIVER_OK and do a read */
+    uint16_t qsize = virtio_pci_queue_size_clamp(dev, 0, 16);
+    if (qsize == 0)
+        TFAIL("queue 0 unavailable after reset");
+    if (qsize < 3)
+        return TEST_SKIP;
 
-    /* Set up a simple queue and do a read */
     struct vring tvr;
-    vring_alloc(&tvr, 16);
+    vring_alloc(&tvr, qsize);
     vring_attach(dev, &tvr, 0);
+
+    /* Device accepted - proceed to DRIVER_OK and do a simple I/O */
+    cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
+    __sync_synchronize();
 
     struct virtio_blk_outhdr *hdr = blk_hdr(VIRTIO_BLK_T_IN, 0);
     uint8_t *data = rig_alloc_pages(1);

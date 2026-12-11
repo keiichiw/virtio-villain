@@ -14,7 +14,7 @@ static test_result_t test_admin_after_reset(struct virtio_dev *dev)
     /* Reset the device */
     virtio_pci_reset(dev);
 
-    /* Reinitialize: ACKNOWLEDGE + DRIVER + FEATURES_OK + DRIVER_OK */
+    /* Reinitialize: ACKNOWLEDGE -> DRIVER -> features -> FEATURES_OK -> queue -> DRIVER_OK */
     cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
     __sync_synchronize();
     cfg->device_status |= VIRTIO_STATUS_DRIVER;
@@ -33,13 +33,19 @@ static test_result_t test_admin_after_reset(struct virtio_dev *dev)
     if (!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK))
         TREJECT("!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK)");
 
+    /* Set up a fresh queue for admin */
+    uint16_t qsize = virtio_pci_queue_size_clamp(dev, 0, 16);
+    if (qsize == 0)
+        TFAIL("queue 0 unavailable after reset");
+    if (qsize < 2)
+        return TEST_SKIP;
+
+    struct vring avr;
+    vring_alloc(&avr, qsize);
+    vring_attach(dev, &avr, 0);
+
     cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
     __sync_synchronize();
-
-    /* Set up a fresh queue for admin */
-    struct vring avr;
-    vring_alloc(&avr, 16);
-    vring_attach(dev, &avr, 0);
 
     /* Submit an admin command */
     struct virtio_admin_cmd_hdr *cmd = rig_alloc_pages(1);

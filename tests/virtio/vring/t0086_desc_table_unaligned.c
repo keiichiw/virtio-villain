@@ -30,13 +30,19 @@ static test_result_t test_desc_table_unaligned(struct virtio_dev *dev)
     if (!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK))
         TFAIL("base feature negotiation rejected after reset");
 
+    uint16_t qsize = virtio_pci_queue_size_clamp(dev, 0, 16);
+    if (qsize == 0)
+        TFAIL("queue 0 unavailable after reset");
+    if (qsize < 3)
+        return TEST_SKIP;
+
     /* Allocate pages for queue structures */
     void *page = rig_alloc_pages(4);
     uint64_t phys = rig_virt_to_phys(page);
 
     cfg->queue_select = 0;
     __sync_synchronize();
-    cfg->queue_size = 16;
+    cfg->queue_size = qsize;
 
     /* Set desc table to misaligned address (offset +7, not 16-byte aligned) */
     virtio_store64(&cfg->queue_desc, phys + 7);
@@ -53,7 +59,7 @@ static test_result_t test_desc_table_unaligned(struct virtio_dev *dev)
     misaligned_vr.desc = (struct vring_desc *)((char *)page + 7);
     misaligned_vr.avail = (struct vring_avail *)((char *)page + 4096);
     misaligned_vr.used = (struct vring_used *)((char *)page + 8192);
-    misaligned_vr.size = 16;
+    misaligned_vr.size = qsize;
     misaligned_vr.queue = 0;
 
     struct virtio_blk_outhdr *hdr = blk_hdr(VIRTIO_BLK_T_IN, 0);

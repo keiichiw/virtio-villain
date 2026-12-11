@@ -33,13 +33,19 @@ static test_result_t test_blk_flush_after_reset(struct virtio_dev *dev)
     usleep(1000);
     if (!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK))
         TREJECT("!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK)");
+    /* Set up queue */
+    uint16_t qsize = virtio_pci_queue_size_clamp(dev, 0, 16);
+    if (qsize == 0)
+        TFAIL("queue 0 unavailable after reset");
+    if (qsize < 2)
+        return TEST_SKIP;
+
+    struct vring tvr;
+    vring_alloc(&tvr, qsize);
+    vring_attach(dev, &tvr, 0);
+
     cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
     __sync_synchronize();
-
-    /* Set up queue */
-    struct vring tvr;
-    vring_alloc(&tvr, 16);
-    vring_attach(dev, &tvr, 0);
 
     /* Issue FLUSH immediately */
     struct virtio_blk_outhdr *hdr = blk_hdr(VIRTIO_BLK_T_FLUSH, 0);

@@ -49,12 +49,18 @@ static test_result_t test_packed_access_platform_no_iommu(struct virtio_dev *dev
     if (!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK))
         TREJECT("device rejected ACCESS_PLATFORM feature negotiation");
 
-    cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
-    __sync_synchronize();
+    uint16_t qsize = virtio_pci_queue_size_clamp(dev, 0, 16);
+    if (qsize == 0)
+        TFAIL("queue 0 unavailable after reset");
+    if (qsize < 3)
+        return TEST_SKIP;
 
     struct vring_packed pvr;
-    vring_packed_alloc(&pvr, 16);
+    vring_packed_alloc(&pvr, qsize);
     vring_packed_attach(dev, &pvr, 0);
+
+    cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
+    __sync_synchronize();
 
     struct virtio_blk_outhdr *hdr = blk_hdr(VIRTIO_BLK_T_IN, 0);
     uint8_t *data = rig_alloc_pages(1);

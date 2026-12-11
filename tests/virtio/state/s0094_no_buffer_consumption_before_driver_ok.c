@@ -28,8 +28,12 @@ static test_result_t test(struct virtio_dev *dev, struct vring *vr)
     if (!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK))
         TREJECT("FEATURES_OK rejected");
 
+    uint16_t qsize = virtio_pci_queue_size_clamp(dev, 0, 16);
+    if (qsize == 0)
+        TFAIL("queue 0 unavailable after reset");
+
     struct vring tvr;
-    if (vring_alloc(&tvr, 16) < 0) return TEST_SKIP;
+    vring_alloc(&tvr, qsize);
     vring_attach(dev, &tvr, 0);
     /* DRIVER_OK intentionally not set. */
 

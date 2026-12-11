@@ -5426,9 +5426,10 @@ def test_unit_spec_violation_non_device_dir_allows_5x():
 # ---------------------------------------------------------------------------
 # Manual re-initialization order guard (OASIS VIRTIO section 3.1.1).
 #
-# After a device reset, drivers must set ACKNOWLEDGE before DRIVER and
-# before reading device features. This guard checks Virtio C test sources
-# so combined post-reset writes or premature feature reads do not return.
+# After a device reset, drivers must set ACKNOWLEDGE before DRIVER, read
+# device features only after DRIVER, and attach virtqueues before setting
+# DRIVER_OK. This guard checks Virtio C test sources so these ordering
+# violations do not return.
 
 _C_NOISE_RE = re.compile(
     r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
@@ -5439,6 +5440,7 @@ _REINIT_TOKEN_RE = re.compile(
     r"(?P<init>\bvirtio_(?:pci_init(?:_features|_packed)?|"
     r"mmio_init(?:_features)?)\s*\()"
     r"|(?P<reset>\bvirtio_(?:pci|mmio)_reset\s*\()"
+    r"|(?P<qreset>\bvirtio_pci_queue_reset\s*\()"
     r"|(?P<status>(?:->|\.)device_status\s*(?P<op>\|?=)(?!=)\s*(?P<rhs>[^;]+);)"
     r"|(?P<mmio8>\brig_mmio_write8\s*\(\s*&\s*[^,]+(?:->|\.)device_status\s*,"
     r"\s*(?P<m8rhs>" + _PAREN_ARG + r")\))"
@@ -5448,6 +5450,10 @@ _REINIT_TOKEN_RE = re.compile(
     r"|\b(?:virtio_pci_feature_offered|virtio_pci_base_features_hi|"
     r"vv_offered_features)\s*\())"
     r"|(?P<mmiofeat>\bVIRTIO_MMIO_DEVICE_FEATURES(?:_SEL)?\b)"
+    r"|(?P<attach>\bvring_(?:packed_attach|attach|prepare)\s*\()"
+    r"|(?P<qen>(?:->|\.)queue_enable\s*=\s*(?P<qen_rhs>[^;]+);)"
+    r"|(?P<qen16>\brig_mmio_write16\s*\(\s*&\s*[^,]+(?:->|\.)queue_enable\s*,"
+    r"\s*(?P<qen16_rhs>" + _PAREN_ARG + r")\))"
     r"|(?P<lbrace>\{)|(?P<rbrace>\})",
     re.DOTALL,
 )
@@ -5606,22 +5612,35 @@ def manual_reinit_violations(text):
         chunk = clean[start:end]
         state = "INIT"
         block_stack = []
+        saw_reset = False
+        q_reset_pending = False
+        q_disabled = False
         for match in _REINIT_TOKEN_RE.finditer(chunk):
             line = clean[:start + match.start()].count("\n") + 1
             kind = match.lastgroup
             if kind == "lbrace":
-                saved = state if _is_ctrl_block(clean, start + match.start()) else None
+                saved = ((state, saw_reset, q_reset_pending, q_disabled)
+                         if _is_ctrl_block(clean, start + match.start())
+                         else None)
                 block_stack.append((match.start(), saved))
             elif kind == "rbrace":
                 if block_stack:
                     open_pos, saved = block_stack.pop()
                     if saved is not None and _block_always_exits(
                             chunk[open_pos + 1:match.start()]):
-                        state = saved
+                        state, saw_reset, q_reset_pending, q_disabled = saved
             elif kind == "init":
                 state = "FEATURES_OK"
+                saw_reset = True
+                q_reset_pending = False
+                q_disabled = False
             elif kind == "reset":
                 state = "RESET"
+                saw_reset = True
+                q_reset_pending = False
+                q_disabled = False
+            elif kind == "qreset":
+                q_reset_pending = True
             elif kind in ("status", "mmio8", "mmio32"):
                 if kind == "status":
                     rhs = match.group("rhs")
@@ -5635,6 +5654,9 @@ def manual_reinit_violations(text):
                 is_zero, ack, drv, fok, dok, has_res = _status_bits(rhs)
                 if is_zero and is_assign:
                     state = "RESET"
+                    saw_reset = True
+                    q_reset_pending = False
+                    q_disabled = False
                 elif state == "RESET":
                     if ack and drv:
                         problems.append(
@@ -5683,6 +5705,31 @@ def manual_reinit_violations(text):
                 problems.append(
                     f"L{line}: reads device features before ACKNOWLEDGE "
                     "and DRIVER")
+            elif kind == "attach":
+                if saw_reset and state == "DRIVER_OK" and not q_reset_pending:
+                    problems.append(
+                        f"L{line}: attaches virtqueue after setting DRIVER_OK")
+                elif saw_reset and state in ("RESET", "ACK", "DRIVER"):
+                    problems.append(
+                        f"L{line}: attaches virtqueue before FEATURES_OK")
+                if not match.group(0).startswith("vring_prepare"):
+                    q_reset_pending = False
+            elif kind in ("qen", "qen16"):
+                qraw = (match.group("qen_rhs") if kind == "qen"
+                        else match.group("qen16_rhs"))
+                qexpr = _strip_casts_and_parens(qraw)
+                val = (_parse_c_int(qexpr)
+                       if _NUM_TERM_RE.fullmatch(qexpr) else None)
+                if val == 0:
+                    q_disabled = True
+                elif val == 1:
+                    if (saw_reset and state == "DRIVER_OK"
+                            and not (q_reset_pending or q_disabled)):
+                        problems.append(
+                            f"L{line}: enables virtqueue after setting "
+                            "DRIVER_OK")
+                    q_reset_pending = False
+                    q_disabled = False
     return problems
 
 
@@ -5769,6 +5816,47 @@ def test_unit_manual_reinit_catches_feature_read_before_driver():
         assert manual_reinit_violations(src), f"missed violation in:\n{src}"
 
 
+def test_unit_manual_reinit_catches_queue_setup_ordering():
+    cases = [
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"
+         "cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;\n"
+         "vring_attach(dev, &vr, 0);\n"),
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"
+         "cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;\n"
+         "vring_packed_attach(dev, &pvr, 0);\n"),
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"
+         "cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;\n"
+         "vring_prepare(dev, &vr, 0);\n"),
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"
+         "cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;\n"
+         "cfg->queue_enable = 1;\n"),
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"
+         "cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;\n"
+         "rig_mmio_write16(&cfg->queue_enable, 1);\n"),
+        ("virtio_pci_reset(dev);\n"
+         "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"
+         "vring_attach(dev, &vr, 0);\n"),
+    ]
+    for src in cases:
+        assert manual_reinit_violations(src), f"missed violation in:\n{src}"
+
+
 def test_unit_manual_reinit_accepts_valid_and_negative_test_patterns():
     valid_cases = [
         ("virtio_pci_reset(dev);\n"
@@ -5776,12 +5864,29 @@ def test_unit_manual_reinit_accepts_valid_and_negative_test_patterns():
          "cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"
          "cfg->device_feature_select = 0;\n"
          "uint32_t f = cfg->device_feature;\n"
-         "cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;\n"),
+         "cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;\n"
+         "vring_attach(dev, &vr, 0);\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;\n"),
         ("cfg->device_status = 0;\n"
          "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
          "cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | "
          "VIRTIO_STATUS_DRIVER;\n"
          "cfg->device_feature_select = 0;\n"),
+        # Per-queue reset after DRIVER_OK legitimately re-attaches the queue.
+        ("virtio_pci_init(dev);\n"
+         "vring_attach(dev, &vr, 0);\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;\n"
+         "virtio_pci_queue_reset(dev, 0);\n"
+         "vring_attach(dev, &vr, 0);\n"),
+        # Queue disable/re-enable toggle (e.g. B0150) after DRIVER_OK.
+        ("virtio_pci_init(dev);\n"
+         "vring_attach(dev, &vr, 0);\n"
+         "cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;\n"
+         "cfg->queue_enable = 0;\n"
+         "cfg->queue_enable = 1;\n"),
+        # Raw queue_enable negative test in RESET state (e.g. S0085).
+        ("virtio_pci_reset(dev);\n"
+         "cfg->queue_enable = 1;\n"),
         # Local variables named device_feature must not trigger a violation.
         ("virtio_pci_reset(dev);\n"
          "uint32_t device_feature = 0;\n"
@@ -5820,6 +5925,20 @@ def test_unit_manual_reinit_accepts_valid_and_negative_test_patterns():
          "    }\n"
          "    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
          "    cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"
+         "    return TEST_PASS;\n"
+         "}\n"),
+        # Early-return branch setting DRIVER_OK does not poison fallthrough attach.
+        ("static test_result_t g(struct virtio_dev *dev) {\n"
+         "    virtio_pci_reset(dev);\n"
+         "    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;\n"
+         "    cfg->device_status |= VIRTIO_STATUS_DRIVER;\n"
+         "    cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;\n"
+         "    if (early_exit) {\n"
+         "        cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;\n"
+         "        return TEST_PASS;\n"
+         "    }\n"
+         "    vring_attach(dev, &vr, 0);\n"
+         "    cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;\n"
          "    return TEST_PASS;\n"
          "}\n"),
     ]

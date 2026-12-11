@@ -177,6 +177,25 @@ static inline uint32_t virtio_pci_base_features_hi(struct virtio_dev *dev)
 void virtio_pci_reset(struct virtio_dev *dev);
 
 /*
+ * Read the maximum queue size advertised by the device for queue
+ * (spec 4.1.4.3.2) and clamp max_size to it. Returns 0 if the queue
+ * is unavailable (queue_size == 0).
+ */
+static inline uint16_t virtio_pci_queue_size_clamp(struct virtio_dev *dev,
+                                                   uint16_t queue,
+                                                   uint16_t max_size)
+{
+    volatile struct virtio_pci_common_cfg *cfg = dev->common;
+
+    rig_mmio_write16(&cfg->queue_select, queue);
+    __sync_synchronize();
+    uint16_t limit = rig_mmio_read16(&cfg->queue_size);
+    if (limit == 0)
+        return 0;
+    return limit < max_size ? limit : max_size;
+}
+
+/*
  * Reset a single virtqueue after negotiating VIRTIO_F_RING_RESET.
  * Selects the queue and waits for both queue_reset and queue_enable
  * to clear (spec 4.1.4.3.2). Returns -1 if the register is absent or
