@@ -17,16 +17,18 @@ static test_result_t test_desc_access_platform_no_iommu(struct virtio_dev *dev,
     /* Reset the device */
     virtio_pci_reset(dev);
 
+    /* ACKNOWLEDGE then DRIVER */
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
+    __sync_synchronize();
+
     /* Check if the device offers ACCESS_PLATFORM */
     cfg->device_feature_select = VIRTIO_F_ACCESS_PLATFORM / 32;
     __sync_synchronize();
     uint32_t offered = cfg->device_feature;
     if (!(offered & (1U << (VIRTIO_F_ACCESS_PLATFORM % 32))))
         return TEST_SKIP; /* device doesn't offer this feature */
-
-    /* ACKNOWLEDGE + DRIVER */
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
-    __sync_synchronize();
 
     /* Accept ACCESS_PLATFORM and VERSION_1 when offered. */
     cfg->driver_feature_select = VIRTIO_F_ACCESS_PLATFORM / 32;

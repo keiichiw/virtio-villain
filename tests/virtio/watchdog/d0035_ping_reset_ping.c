@@ -21,7 +21,9 @@ static test_result_t test_watchdog_reset_ping(struct virtio_dev *dev,
     /* Reset */
     volatile struct virtio_pci_common_cfg *cfg = dev->common;
     virtio_pci_reset(dev);
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
     cfg->device_feature_select = 0;
     __sync_synchronize();
@@ -33,8 +35,17 @@ static test_result_t test_watchdog_reset_ping(struct virtio_dev *dev,
     __sync_synchronize();
     cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;
     __sync_synchronize();
-    if (!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK))
-        return TEST_SKIP;
+    int features_ok = 0;
+    for (int i = 0; i < 1000; i++) {
+        usleep(1000);
+        __sync_synchronize();
+        if (cfg->device_status & VIRTIO_STATUS_FEATURES_OK) {
+            features_ok = 1;
+            break;
+        }
+    }
+    if (!features_ok)
+        TFAIL("feature negotiation rejected after reset");
 
     struct vring nv;
     vring_alloc(&nv, 16);

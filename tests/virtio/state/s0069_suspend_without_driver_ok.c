@@ -25,8 +25,10 @@ static test_result_t test_suspend_no_driver_ok(struct virtio_dev *dev,
     virtio_pci_reset(dev);
     usleep(50000);
 
-    /* Set ACK + DRIVER but NOT DRIVER_OK */
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
+    /* Set ACKNOWLEDGE then DRIVER, without DRIVER_OK */
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
 
     /* Try to set SUSPEND before full init */

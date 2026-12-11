@@ -16,7 +16,9 @@ static test_result_t test_blk_flush_after_reset(struct virtio_dev *dev)
     virtio_pci_reset(dev);
 
     /* Reinitialize */
-    cfg->device_status = 1 | 2; /* ACK + DRIVER */
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
     cfg->device_feature_select = 0;
     __sync_synchronize();
@@ -26,12 +28,12 @@ static test_result_t test_blk_flush_after_reset(struct virtio_dev *dev)
     cfg->driver_feature_select = 1;
     cfg->driver_feature = virtio_pci_base_features_hi(dev);
     __sync_synchronize();
-    cfg->device_status = 1 | 2 | 8; /* FEATURES_OK */
+    cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;
     __sync_synchronize();
     usleep(1000);
-    if (!(cfg->device_status & 8))
-        TREJECT("!(cfg->device_status & 8)");
-    cfg->device_status = 1 | 2 | 8 | 4; /* DRIVER_OK */
+    if (!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK))
+        TREJECT("!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK)");
+    cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
     __sync_synchronize();
 
     /* Set up queue */

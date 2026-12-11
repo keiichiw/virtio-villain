@@ -44,7 +44,9 @@ static test_result_t test_pci_flr_during_io(struct virtio_dev *dev,
         TWEDGED("cfg->device_status != 0");
 
     /* Re-initialize the device to verify recovery */
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
 
     cfg->driver_feature_select = 0;

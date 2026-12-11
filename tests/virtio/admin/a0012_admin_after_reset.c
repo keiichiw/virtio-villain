@@ -15,7 +15,9 @@ static test_result_t test_admin_after_reset(struct virtio_dev *dev)
     virtio_pci_reset(dev);
 
     /* Reinitialize: ACKNOWLEDGE + DRIVER + FEATURES_OK + DRIVER_OK */
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
 
     /* Accept the base transport features. */

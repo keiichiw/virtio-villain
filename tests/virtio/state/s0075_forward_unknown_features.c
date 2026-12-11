@@ -16,7 +16,9 @@ static test_result_t test_forward_unknown_features(struct virtio_dev *dev)
     volatile struct virtio_pci_common_cfg *cfg = dev->common;
 
     virtio_pci_reset(dev);
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
 
     cfg->device_feature_select = 1;
