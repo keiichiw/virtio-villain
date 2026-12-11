@@ -456,6 +456,43 @@ static inline test_result_t vv_kick_and_wait_packed(struct virtio_dev *dev,
 }
 
 /*
+ * Kick a packed queue and expect no response (device should reject the
+ * request). Keeps the unscaled silence window like vv_kick_expect_reject()
+ * so an expected rejection does not stall under vv_wait_scale.
+ * Returns TEST_REJECT if the device stayed silent but remained alive,
+ * TEST_PASS if the device unexpectedly marked check_idx used,
+ * TEST_WEDGED if device_status cleared to 0.
+ */
+static inline test_result_t vv_kick_expect_reject_packed(
+    struct virtio_dev *dev, struct vring_packed *vr,
+    uint16_t check_idx, uint8_t check_wrap, int timeout_ms)
+{
+    __sync_synchronize();
+    virtio_pci_kick(dev, vr->queue);
+
+    int budget_us = timeout_ms > 0 ? timeout_ms * 1000 : 0;
+    int elapsed = 0;
+    int step = 10000; /* 10ms */
+    while (1) {
+        if (vring_packed_desc_is_used(vr, check_idx, check_wrap)) {
+            __sync_synchronize();
+            return TEST_PASS;
+        }
+        if (elapsed >= budget_us)
+            break;
+        usleep(step);
+        elapsed += step;
+    }
+
+    volatile struct virtio_pci_common_cfg *cfg = dev->common;
+    __sync_synchronize();
+    uint8_t status = cfg->device_status;
+    if (status == 0)
+        return TEST_WEDGED;
+    return TEST_REJECT;
+}
+
+/*
  * Allocate a blk request header with the given type and sector. The
  * remaining fields are zero. Many non blk tests use blk requests as
  * their vehicle, so this lives here and not in a blk helper header.

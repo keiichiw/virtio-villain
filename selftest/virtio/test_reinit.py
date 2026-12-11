@@ -29,7 +29,8 @@ class ManualReinitTests(unittest.TestCase):
             ["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-ffunction-sections",
              "-I", str(ROOT / "include"), '-DRIG_TAG="vv"',
              "-Wl,--gc-sections,--wrap=usleep,--wrap=pread,"
-             "--wrap=vring_attach,--wrap=vring_packed_attach",
+             "--wrap=vring_attach,--wrap=vring_packed_attach,"
+             "--wrap=vring_packed_submit_chain",
              "-o", str(cls.binary),
              str(ROOT / "selftest/virtio/test_reinit.c"),
              *(str(ROOT / src) for src in REINIT_SOURCES),
@@ -65,5 +66,12 @@ class ManualReinitTests(unittest.TestCase):
 
     def test_p0074_clamps_or_skips_packed_queue_size_before_driver_ok(self):
         for scenario in ("P0074-clamp-8", "P0074-small-q2", "P0074-zero-q"):
+            with self.subTest(scenario=scenario):
+                self.check_scenario(scenario)
+
+    def test_p0074_uses_packed_submit_chain_and_unscaled_reject_wait(self):
+        for scenario in ("P0074-unscaled-reject", "P0074-wedged",
+                         "P0074-unexpected-pass",
+                         "vv-kick-expect-reject-packed"):
             with self.subTest(scenario=scenario):
                 self.check_scenario(scenario)

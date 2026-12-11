@@ -9,7 +9,7 @@
  * device must reject the I/O rather than treat the raw address as a
  * guest physical address.
  */
-#include "virtio/packed_util.h"
+#include "virtio/virtio_test.h"
 
 static test_result_t test_packed_access_platform_no_iommu(struct virtio_dev *dev,
                                                          struct vring_packed *vr)
@@ -68,18 +68,31 @@ static test_result_t test_packed_access_platform_no_iommu(struct virtio_dev *dev
 
     *status = 0xFF;
 
-    uint16_t a0 = pvr.next_avail;
-    uint8_t w0 = pvr.wrap_counter;
-
-    pk_append(&pvr, rig_virt_to_phys(hdr), sizeof(*hdr), a0,
-              VRING_PACKED_DESC_F_NEXT);
-    pk_append(&pvr, rig_virt_to_phys(data), 512, a0,
-              VRING_PACKED_DESC_F_NEXT | VRING_PACKED_DESC_F_WRITE);
-    pk_append(&pvr, rig_virt_to_phys(status), 1, a0,
-              VRING_PACKED_DESC_F_WRITE);
+    struct vring_packed_desc descriptors[3] = {
+        {
+            .addr = rig_virt_to_phys(hdr),
+            .len = sizeof(*hdr),
+            .flags = VRING_PACKED_DESC_F_NEXT,
+        },
+        {
+            .addr = rig_virt_to_phys(data),
+            .len = 512,
+            .flags = VRING_PACKED_DESC_F_NEXT | VRING_PACKED_DESC_F_WRITE,
+        },
+        {
+            .addr = rig_virt_to_phys(status),
+            .len = 1,
+            .flags = VRING_PACKED_DESC_F_WRITE,
+        },
+    };
+    uint16_t a0;
+    uint8_t w0;
+    if (vring_packed_submit_chain(&pvr, descriptors, 3, pvr.next_avail,
+                                  &a0, &w0) < 0)
+        TFAIL("packed block request submission failed");
 
     /* No IOMMU mapping was set up, so the device should reject this. */
-    return vv_kick_and_wait_packed(dev, &pvr, 0, a0, w0, VV_TIMEOUT_MS);
+    return vv_kick_expect_reject_packed(dev, &pvr, a0, w0, VV_TIMEOUT_MS);
 }
 
 REGISTER_TEST_PACKED(P0074, VIRTIO_PCI_DEVICE_BLK,
