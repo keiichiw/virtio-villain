@@ -297,6 +297,8 @@ class Qemu(VirtioBackend, launch.Qemu):
         # user netdev which only supports a single queue.
         net_dev = (f"virtio-net-pci-non-transitional,netdev=net0"
                    f",packed={packed_flag},romfile=")
+        if opts.get("net_iommu"):
+            net_dev += ",iommu_platform=on"
         if opts.get("net_rss"):
             net_dev += ",rss=on"
         net_rx_port = opts.get("net_rx_port")
