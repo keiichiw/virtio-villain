@@ -1,243 +1,35 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * N0130: net_iommu_tx_straddle
+ * N0130: A TX buffer spans adjacent IOVA mappings backed by disjoint
+ * physical pages. Translating the entire buffer as one physical range
+ * can fail and leave the device in NEEDS_RESET.
  *
- * Reproduce the virtio-net TX wedge that happens when the net device
- * sits behind the virtio-iommu and a single TX buffer spans two
- * adjacent IOMMU mappings.
- *
- * The TX worker translates each descriptor with one translate_gva call
- * over the whole descriptor length (net_util/src/queue_pair.rs). The
- * IommuMapping requires the entire [addr, addr+len) span to fall inside
- * a single mapping (virtio-devices/src/iommu.rs, documented in
- * device.rs). A guest may legitimately back a contiguous IOVA range
- * with several adjacent page granule mappings, so a TX buffer that
- * crosses a mapping boundary fails translation. The worker returns Err,
- * thread_helper turns that into mark_device_needs_reset, and every net
- * queue halts until the device is reset.
- *
- * Setup here mirrors the observed evidence: a 0x4d4 byte buffer at page
- * offset 0xb50 that crosses a 4 KiB boundary.
- *
- * This test only makes sense when the net device is attached to the
- * virtio-iommu. The runner enables that topology just for N0130.
- *
- * Verdict:
- *   PASS   - device handled the straddling buffer without wedging
- *            (translation split per granule, or a graceful drop).
- *   WEDGED - device set NEEDS_RESET, the bug is present.
+ * A completion or graceful drop is acceptable. A mapped control checks
+ * continued TX progress. An unmapped probe then verifies translation
+ * through an IOMMU fault or NEEDS_RESET, without requiring one particular
+ * device response to invalid DMA.
  */
-#include "virtio/virtio_test.h"
-#include "virtio/virtio_iommu.h"
+#include "virtio/iommu_dma_helpers.h"
+#include "virtio/net_tx_helpers.h"
 
-/* Domain used to hold the two adjacent mappings for the net endpoint. */
-#define TX_DOMAIN      0x30
-/* Page aligned IOVA base, known to sit inside the CH input range. */
 #define TX_IOVA_BASE   0xA0000ULL
-/* Match the observed report: offset 0xb50, length 0x4d4 (1236 bytes). */
 #define TX_BUF_OFFSET  0xB50ULL
 #define TX_BUF_LEN     0x4D4U
+#define TX_PROBE_IOVA  0xC0000ULL
 
-/*
- * Compute the virtio-iommu endpoint id for a PCI device the same way
- * Cloud Hypervisor does: the device BDF packed as
- * (segment << 16) | (bus << 8) | (device << 3) | function.
- * dev->slot is "/sys/bus/pci/devices/SSSS:BB:DD.F".
- */
-static int endpoint_from_slot(const char *slot, uint32_t *out)
-{
-    const char *base = strrchr(slot, '/');
-    base = base ? base + 1 : slot;
-    unsigned seg, bus, dev, func;
-    if (sscanf(base, "%x:%x:%x.%x", &seg, &bus, &dev, &func) != 4)
-        return -1;
-    *out = ((uint32_t)(seg & 0xffff) << 16)
-         | ((uint32_t)(bus & 0xff) << 8)
-         | ((uint32_t)(dev & 0x1f) << 3)
-         | ((uint32_t)(func & 0x7));
-    return 0;
-}
-
-/*
- * Bring up the virtio-iommu far enough to serve ATTACH and MAP
- * requests. Negotiate VIRTIO_F_VERSION_1 and enable both the request
- * queue (0) and the event queue (1); CH refuses to activate the device
- * unless both are ready.
- *
- * The global bypass is left at its default (on). An endpoint that is
- * not attached to any domain then translates as identity, which lets
- * net keep its identity ring addresses while it is brought up, before
- * the ATTACH request binds it to a domain. Once the net endpoint is
- * attached, the global bypass no longer applies to it and the domain
- * mappings govern its translation.
- */
-static int iommu_bringup(struct virtio_dev *iommu, struct vring *reqvr,
-                         struct vring *evtvr)
-{
-    if (virtio_pci_find(VIRTIO_PCI_DEVICE_IOMMU, iommu) < 0)
-        return -1;
-
-    volatile struct virtio_pci_common_cfg *cfg = iommu->common;
-    cfg->device_status = 0;
-    __sync_synchronize();
-    for (int i = 0; i < 1000 && cfg->device_status != 0; i++)
-        usleep(1000);
-    if (cfg->device_status != 0)
-        return -1;
-
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
-    __sync_synchronize();
-    cfg->device_status |= VIRTIO_STATUS_DRIVER;
-    __sync_synchronize();
-
-    cfg->device_feature_select = 0;
-    __sync_synchronize();
-    uint32_t feat_lo = cfg->device_feature;
-    cfg->device_feature_select = 1;
-    __sync_synchronize();
-    uint32_t feat_hi = cfg->device_feature;
-    uint64_t offered = ((uint64_t)feat_hi << 32) | feat_lo;
-
-    uint64_t want = 0;
-    if (offered & (1ULL << VIRTIO_F_VERSION_1))
-        want |= (1ULL << VIRTIO_F_VERSION_1);
-
-    cfg->driver_feature_select = 0;
-    __sync_synchronize();
-    cfg->driver_feature = (uint32_t)want;
-    cfg->driver_feature_select = 1;
-    __sync_synchronize();
-    cfg->driver_feature = (uint32_t)(want >> 32);
-    cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;
-    __sync_synchronize();
-    int ok = 0;
-    for (int i = 0; i < 1000; i++) {
-        __sync_synchronize();
-        if (cfg->device_status & VIRTIO_STATUS_FEATURES_OK) {
-            ok = 1;
-            break;
-        }
-        usleep(1000);
-    }
-    if (!ok)
-        return -1;
-
-    vring_alloc(reqvr, 16);
-    vring_attach(iommu, reqvr, 0);
-    vring_alloc(evtvr, 16);
-    vring_attach(iommu, evtvr, 1);
-    cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
-    __sync_synchronize();
-    return 0;
-}
-
-/*
- * Reset net and renegotiate with VIRTIO_F_ACCESS_PLATFORM (bit 33),
- * which also requires VIRTIO_F_VERSION_1 (bit 32). CH only routes a
- * virtio device DMA through the vIOMMU when the driver acks bit 33.
- * Retain that feature across this reset and require it to be offered
- * so the test cannot accidentally exercise identity DMA without a vIOMMU.
- *
- * Enable exactly the rx/tx pair (queue 0 and queue 1), which satisfies
- * net's activation (min two queues, no control queue for an even
- * count). The pair is enabled here, before the endpoint is attached to
- * a domain: at queue enable CH translates the ring base addresses, and
- * while net is still unattached the global bypass returns them as
- * identity, so the rings keep resolving to the physical pages the
- * harness allocated.
- *
- * Returns 0 on success, 1 if net does not offer access platform (not
- * behind a vIOMMU on this backing), or -1 on a bringup error.
- */
-static int net_reactivate_access_platform(struct virtio_dev *dev,
-                                          struct vring *rxvr,
-                                          struct vring *txvr)
-{
-    volatile struct virtio_pci_common_cfg *cfg = dev->common;
-
-    cfg->device_status = 0;
-    __sync_synchronize();
-    for (int i = 0; i < 1000 && cfg->device_status != 0; i++)
-        usleep(1000);
-    if (cfg->device_status != 0)
-        return -1;
-
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
-    __sync_synchronize();
-    cfg->device_status |= VIRTIO_STATUS_DRIVER;
-    __sync_synchronize();
-
-    cfg->device_feature_select = 0;
-    __sync_synchronize();
-    uint32_t feat_lo = cfg->device_feature;
-    cfg->device_feature_select = 1;
-    __sync_synchronize();
-    uint32_t feat_hi = cfg->device_feature;
-    uint64_t offered = ((uint64_t)feat_hi << 32) | feat_lo;
-
-    if (!(offered & (1ULL << VIRTIO_F_ACCESS_PLATFORM)))
-        return 1; /* net not behind a vIOMMU on this backing */
-
-    uint64_t want = (1ULL << VIRTIO_F_ACCESS_PLATFORM);
-    if (offered & (1ULL << VIRTIO_F_VERSION_1))
-        want |= (1ULL << VIRTIO_F_VERSION_1);
-
-    cfg->driver_feature_select = 0;
-    __sync_synchronize();
-    cfg->driver_feature = (uint32_t)want;
-    cfg->driver_feature_select = 1;
-    __sync_synchronize();
-    cfg->driver_feature = (uint32_t)(want >> 32);
-    cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;
-    __sync_synchronize();
-    int ok = 0;
-    for (int i = 0; i < 1000; i++) {
-        __sync_synchronize();
-        if (cfg->device_status & VIRTIO_STATUS_FEATURES_OK) {
-            ok = 1;
-            break;
-        }
-        usleep(1000);
-    }
-    if (!ok)
-        return -1;
-
-    vring_alloc(rxvr, 16);
-    vring_attach(dev, rxvr, 0);
-    vring_attach(dev, txvr, 1);
-
-    cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
-    __sync_synchronize();
-    return 0;
-}
-
-/*
- * Outcome of submitting one readable TX descriptor and waiting.
- */
 enum tx_outcome { TX_WEDGED, TX_RETURNED, TX_NOPROGRESS };
 
-/*
- * Place one readable TX descriptor at slot, point avail_slot at it, kick
- * the queue, and wait. A wedge (NEEDS_RESET) is terminal, so it is
- * reported as soon as it appears. When the head returns, allow a brief
- * moment for a late NEEDS_RESET before declaring a clean return.
- */
 static enum tx_outcome tx_submit_wait(struct virtio_dev *dev, struct vring *vr,
-                                      uint16_t slot, uint64_t iova,
-                                      uint32_t len, uint16_t avail_slot,
-                                      uint16_t new_avail_idx)
+                                      uint64_t iova, uint32_t len)
 {
-    vring_raw_set_desc(vr, slot, iova, len, 0, 0);
-    vring_raw_set_avail(vr, avail_slot, slot);
+    vring_raw_set_desc(vr, 0, iova, len, 0, 0);
     uint16_t before = vr->used->idx;
     __sync_synchronize();
-    vring_raw_set_avail_idx(vr, new_avail_idx);
+    vring_submit(vr, 0);
     virtio_pci_kick(dev, vr->queue);
 
-    int elapsed = 0;
-    int step = 10000; /* 10 ms */
-    while (elapsed < VV_TIMEOUT_MS * 1000) {
-        usleep(step);
+    for (int elapsed = 0; elapsed < VV_TIMEOUT_MS; elapsed += 10) {
+        usleep(10000);
         __sync_synchronize();
         if (dev->common->device_status & VIRTIO_STATUS_NEEDS_RESET)
             return TX_WEDGED;
@@ -248,148 +40,115 @@ static enum tx_outcome tx_submit_wait(struct virtio_dev *dev, struct vring *vr,
                 return TX_WEDGED;
             return TX_RETURNED;
         }
-        elapsed += step;
     }
     if (dev->common->device_status & VIRTIO_STATUS_NEEDS_RESET)
         return TX_WEDGED;
     return TX_NOPROGRESS;
 }
 
-static test_result_t test_net_iommu_tx_straddle(struct virtio_dev *dev,
-                                                struct vring *vr)
+static test_result_t translation_probe_result(struct iommu_dma *ctx,
+                                               struct virtio_iommu_fault *fault,
+                                               enum tx_outcome outcome)
 {
-    uint32_t endpoint;
-    if (endpoint_from_slot(dev->slot, &endpoint) < 0)
-        TFAIL("cannot parse net BDF from slot '%s'", dev->slot);
+    __sync_synchronize();
+    if (ctx->events.used->idx != 0) {
+        if (ctx->events.used->idx != 1 ||
+            ctx->events.used->ring[0].id != 0 ||
+            ctx->events.used->ring[0].len != sizeof(*fault))
+            TFAIL("invalid IOMMU fault completion");
+        if (fault->reason != VIRTIO_IOMMU_FAULT_R_MAPPING ||
+            !(fault->flags & VIRTIO_IOMMU_FAULT_F_ADDRESS) ||
+            fault->endpoint != ctx->endpoint ||
+            fault->address != TX_PROBE_IOVA)
+            TFAIL("IOMMU fault does not identify the unmapped TX probe");
+        return TEST_PASS;
+    }
+    if (outcome == TX_WEDGED)
+        return TEST_PASS;
+    TREJECT("unmapped TX produced neither an IOMMU fault nor NEEDS_RESET");
+}
 
-    struct virtio_dev iommu;
-    struct vring ivr, ievt;
-    if (iommu_bringup(&iommu, &ivr, &ievt) < 0)
-        TSKIP("no vIOMMU device found on this backing");
-
-    /*
-     * Route net DMA through the vIOMMU by renegotiating with
-     * VIRTIO_F_ACCESS_PLATFORM. The rx/tx pair is enabled here while net
-     * is still unattached, so the ring addresses translate as identity
-     * through the global bypass.
-     */
-    struct vring rxvr;
-    int nr = net_reactivate_access_platform(dev, &rxvr, vr);
-    if (nr > 0)
-        TSKIP("net device does not offer VIRTIO_F_ACCESS_PLATFORM");
-    if (nr < 0)
+static test_result_t check_tx_straddle(struct iommu_dma *ctx,
+                                        struct virtio_dev *dev,
+                                        struct vring *vr)
+{
+    if (!ctx->events.used)
+        TSKIP("virtio-iommu has no event queue");
+    if (virtio_pci_init_features(dev, 1ULL << VIRTIO_F_ACCESS_PLATFORM) < 0)
         TFAIL("could not renegotiate net with VIRTIO_F_ACCESS_PLATFORM");
 
-    /*
-     * Two non contiguous physical pages back a contiguous IOVA range
-     * through two separate MAP requests, so CH stores them as two
-     * independent mappings rather than one wide mapping.  Allocate a
-     * throwaway page between them so the kernel page allocator cannot
-     * place them adjacently in GPA.
-     */
-    struct virtio_iommu_req_attach *a = rig_alloc_pages(1);
-    struct virtio_iommu_req_map    *m1 = rig_alloc_pages(1);
-    struct virtio_iommu_req_map    *m2 = rig_alloc_pages(1);
+    struct vring rxvr;
+    vring_alloc(&rxvr, 16);
+    VV_TRY(iommu_dma_attach(ctx));
+    struct vring *rings[] = {&rxvr, vr};
+    for (unsigned i = 0; i < sizeof(rings) / sizeof(rings[0]); i++) {
+        VV_TRY(iommu_dma_identity(ctx, rings[i]->desc));
+        VV_TRY(iommu_dma_identity(ctx, rings[i]->avail));
+        VV_TRY(iommu_dma_identity(ctx, rings[i]->used));
+    }
+
     uint8_t *page_a = rig_alloc_pages(1);
-    (void)rig_alloc_pages(1); /* gap to prevent physical contiguity */
+    (void)rig_alloc_pages(1);
     uint8_t *page_b = rig_alloc_pages(1);
-    memset(page_a, 0xAA, 4096);
-    memset(page_b, 0xBB, 4096);
+    uint64_t phys_a = rig_virt_to_phys(page_a);
+    uint64_t phys_b = rig_virt_to_phys(page_b);
+    if (phys_a + PAGE_SIZE == phys_b || phys_b + PAGE_SIZE == phys_a)
+        TSKIP("TX backing pages are physically contiguous");
 
-    a->head.type = VIRTIO_IOMMU_T_ATTACH;
-    a->domain = TX_DOMAIN;
-    a->endpoint = endpoint;
-    a->tail.status = 0xFF;
+    uint8_t *packet = net_tx_packet(0, TX_BUF_LEN - NET_TX_HEADER);
+    uint32_t first = PAGE_SIZE - TX_BUF_OFFSET;
+    memcpy(page_a + TX_BUF_OFFSET, packet, first);
+    memcpy(page_b, packet + first, TX_BUF_LEN - first);
+    uint8_t *control = net_tx_packet(1, 0x100 - NET_TX_HEADER);
+    memcpy(page_a + 0x100, control, 0x100);
 
-    m1->head.type = VIRTIO_IOMMU_T_MAP;
-    m1->domain = TX_DOMAIN;
-    m1->virt_start = TX_IOVA_BASE;
-    m1->virt_end = TX_IOVA_BASE + 0xFFF;
-    m1->phys_start = rig_virt_to_phys(page_a);
-    m1->flags = VIRTIO_IOMMU_MAP_F_READ | VIRTIO_IOMMU_MAP_F_WRITE;
-    m1->tail.status = 0xFF;
+    VV_TRY(iommu_dma_map(ctx, TX_IOVA_BASE, phys_a,
+                         VIRTIO_IOMMU_MAP_F_READ));
+    VV_TRY(iommu_dma_map(ctx, TX_IOVA_BASE + PAGE_SIZE, phys_b,
+                         VIRTIO_IOMMU_MAP_F_READ));
 
-    m2->head.type = VIRTIO_IOMMU_T_MAP;
-    m2->domain = TX_DOMAIN;
-    m2->virt_start = TX_IOVA_BASE + 0x1000;
-    m2->virt_end = TX_IOVA_BASE + 0x1FFF;
-    m2->phys_start = rig_virt_to_phys(page_b);
-    m2->flags = VIRTIO_IOMMU_MAP_F_READ | VIRTIO_IOMMU_MAP_F_WRITE;
-    m2->tail.status = 0xFF;
+    struct virtio_iommu_fault *fault = rig_alloc_pages(1);
+    vring_raw_set_desc(&ctx->events, 0, rig_virt_to_phys(fault),
+                       sizeof(*fault), VRING_DESC_F_WRITE, 0);
+    vring_submit(&ctx->events, 0);
+    virtio_pci_kick(&ctx->iommu, ctx->events.queue);
 
-    uint64_t a_phys = rig_virt_to_phys(a);
-    uint64_t m1_phys = rig_virt_to_phys(m1);
-    uint64_t m2_phys = rig_virt_to_phys(m2);
-    size_t a_in = (size_t)((uint8_t *)&a->tail - (uint8_t *)a);
-    size_t m_in = (size_t)((uint8_t *)&m1->tail - (uint8_t *)m1);
+    /* Install the mappings before enabling any translated queue access. */
+    vring_attach(dev, &rxvr, 0);
+    vring_attach(dev, vr, 1);
+    dev->common->device_status |= VIRTIO_STATUS_DRIVER_OK;
+    __sync_synchronize();
 
-    vring_raw_set_desc(&ivr, 0, a_phys, a_in, VRING_DESC_F_NEXT, 1);
-    vring_raw_set_desc(&ivr, 1, a_phys + a_in, sizeof(a->tail),
-                       VRING_DESC_F_WRITE, 0);
-    vring_raw_set_desc(&ivr, 2, m1_phys, m_in, VRING_DESC_F_NEXT, 3);
-    vring_raw_set_desc(&ivr, 3, m1_phys + m_in, sizeof(m1->tail),
-                       VRING_DESC_F_WRITE, 0);
-    vring_raw_set_desc(&ivr, 4, m2_phys, m_in, VRING_DESC_F_NEXT, 5);
-    vring_raw_set_desc(&ivr, 5, m2_phys + m_in, sizeof(m2->tail),
-                       VRING_DESC_F_WRITE, 0);
-
-    vring_raw_set_avail(&ivr, 0, 0);
-    vring_raw_set_avail(&ivr, 1, 2);
-    vring_raw_set_avail(&ivr, 2, 4);
-    vring_raw_set_avail_idx(&ivr, 3);
-
-    test_result_t ir = vv_kick_and_wait_n(&iommu, &ivr, 0, 3, VV_TIMEOUT_MS);
-    if (ir != TEST_PASS)
-        TFAIL("iommu attach/map did not complete (r=%d)", ir);
-    if (a->tail.status != 0 || m1->tail.status != 0 || m2->tail.status != 0)
-        TFAIL("iommu setup rejected: attach=%u map1=%u map2=%u",
-              a->tail.status, m1->tail.status, m2->tail.status);
-
-    /*
-     * Straddling TX buffer, submitted first so a wedge is attributable
-     * only to this buffer. The whole span is a valid, contiguous IOVA
-     * range, but no single mapping covers it, so the pre patch worker
-     * fails the one shot translate_gva and marks the device NEEDS_RESET.
-     */
     uint64_t tx_iova = TX_IOVA_BASE + TX_BUF_OFFSET;
-    enum tx_outcome so = tx_submit_wait(dev, vr, 0, tx_iova, TX_BUF_LEN, 0, 1);
-    if (so == TX_WEDGED)
+    enum tx_outcome outcome = tx_submit_wait(dev, vr, tx_iova, TX_BUF_LEN);
+    if (outcome == TX_WEDGED)
         TWEDGED("net set NEEDS_RESET on a TX buffer straddling two IOMMU "
                 "mappings (iova=0x%llx len=0x%x)",
                 (unsigned long long)tx_iova, TX_BUF_LEN);
-    if (so == TX_NOPROGRESS)
+    if (outcome == TX_NOPROGRESS)
         TREJECT("net made no progress on the straddling TX buffer");
 
-    /*
-     * The straddling buffer returned without a wedge. That is only the
-     * correct outcome if the device actually translated it (the per
-     * granule split). First prove that normal TX still works: a mapped,
-     * non straddling buffer fully inside the first mapping must
-     * translate and return. This is a positive control, independent of
-     * how the device treats an unmapped address.
-     */
-    enum tx_outcome go = tx_submit_wait(dev, vr, 0, TX_IOVA_BASE + 0x100,
-                                        0x100, 1, 2);
-    if (go == TX_WEDGED)
-        TWEDGED("net set NEEDS_RESET on a mapped, non straddling TX buffer "
-                "fully inside one IOMMU mapping");
-    if (go != TX_RETURNED)
+    outcome = tx_submit_wait(dev, vr, TX_IOVA_BASE + 0x100, 0x100);
+    if (outcome == TX_WEDGED)
+        TWEDGED("net set NEEDS_RESET on a mapped, non straddling TX buffer");
+    if (outcome != TX_RETURNED)
         TREJECT("net made no progress on a mapped, non straddling TX buffer");
+    if (ctx->events.used->idx != 0)
+        TREJECT("IOMMU fault before the unmapped TX probe");
 
-    /*
-     * Now confirm the net endpoint is genuinely behind the vIOMMU by
-     * submitting an unmapped IOVA: a translating device wedges, a device
-     * in identity bypass does not.
-     */
-    enum tx_outcome po = tx_submit_wait(dev, vr, 0, 0xC0000ULL, 0x100, 2, 3);
-    if (po == TX_WEDGED)
-        return TEST_PASS; /* endpoint attached: the split handled the span */
+    outcome = tx_submit_wait(dev, vr, TX_PROBE_IOVA, 0x100);
+    return translation_probe_result(ctx, fault, outcome);
+}
 
-    /*
-     * The unmapped IOVA did not wedge, so the net endpoint is not behind
-     * the vIOMMU and the straddle path was never exercised.
-     */
-    TSKIP("net endpoint not behind vIOMMU, identity translation");
+static test_result_t test_net_iommu_tx_straddle(struct virtio_dev *dev,
+                                                struct vring *vr)
+{
+    struct iommu_dma ctx;
+    test_result_t result = iommu_dma_open(&ctx, dev);
+    if (result == TEST_PASS)
+        result = check_tx_straddle(&ctx, dev, vr);
+    virtio_pci_reset(dev);
+    return iommu_dma_close(&ctx, result);
 }
 
 REGISTER_TEST_Q_XFAIL(N0130, VIRTIO_PCI_DEVICE_NET, test_net_iommu_tx_straddle,

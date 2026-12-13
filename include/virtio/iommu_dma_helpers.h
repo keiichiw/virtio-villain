@@ -7,7 +7,7 @@
 #include "rig/pci.h"
 
 /*
- * Program virtio-iommu from the guest harness so that block DMA goes
+ * Program virtio-iommu from the guest harness so that device DMA goes
  * through a domain with chosen mappings. The IOMMU request queue itself
  * uses guest physical addresses.
  */
@@ -49,7 +49,7 @@ static inline test_result_t iommu_dma_open(struct iommu_dma *ctx,
 {
     memset(ctx, 0, sizeof(*ctx));
     if (!virtio_pci_feature_offered(dev, VIRTIO_F_ACCESS_PLATFORM))
-        TSKIP("block device is not behind a platform IOMMU");
+        TSKIP("device is not behind a platform IOMMU");
     unsigned domain, bus, slot, function;
     if (sscanf(pci_slot_bdf(dev->slot), "%x:%x:%x.%x", &domain, &bus, &slot,
                &function) != 4)

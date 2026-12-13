@@ -98,6 +98,18 @@ struct virtio_iommu_req_probe {
     struct virtio_iommu_req_tail tail;
 } __attribute__((packed));
 
+#define VIRTIO_IOMMU_FAULT_R_MAPPING 2
+#define VIRTIO_IOMMU_FAULT_F_ADDRESS (1 << 8)
+
+struct virtio_iommu_fault {
+    uint8_t  reason;
+    uint8_t  reserved[3];
+    uint32_t flags;
+    uint32_t endpoint;
+    uint8_t  reserved2[4];
+    uint64_t address;
+} __attribute__((packed));
+
 /* Truncated device config view used by capability boundary tests. */
 struct iommu_config {
     uint64_t page_size_mask;

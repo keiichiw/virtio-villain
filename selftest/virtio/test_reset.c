@@ -4,6 +4,7 @@
 
 #include "virtio/blk_reset_helpers.h"
 #include "../../tests/virtio/net/n0108_mq_config_queue_reset.c"
+#include "../../tests/virtio/net/n0130_iommu_tx_straddle.c"
 
 int vv_wait_scale = 1;
 static struct virtio_pci_common_cfg cfg;
@@ -11,6 +12,46 @@ static struct vring *control;
 static const char *scenario;
 static unsigned waits;
 static unsigned kicks;
+
+static void check_translation_probe(void)
+{
+    struct iommu_dma ctx = {.endpoint = 32};
+    ctx.events.used = rig_alloc_pages(1);
+    ctx.events.used->idx = 1;
+    ctx.events.used->ring[0].len = sizeof(struct virtio_iommu_fault);
+    struct virtio_iommu_fault fault = {
+        .reason = VIRTIO_IOMMU_FAULT_R_MAPPING,
+        .flags = VIRTIO_IOMMU_FAULT_F_ADDRESS,
+        .endpoint = ctx.endpoint,
+        .address = TX_PROBE_IOVA,
+    };
+    enum tx_outcome outcome = TX_RETURNED;
+    test_result_t expected = TEST_PASS;
+    if (!strcmp(scenario, "fault-no-progress")) {
+        outcome = TX_NOPROGRESS;
+    } else if (!strcmp(scenario, "fault-wedge")) {
+        ctx.events.used->idx = 0;
+        outcome = TX_WEDGED;
+    } else if (!strcmp(scenario, "fault-absent")) {
+        ctx.events.used->idx = 0;
+        expected = TEST_REJECT;
+    } else if (!strcmp(scenario, "fault-wrong-endpoint")) {
+        fault.endpoint++;
+        expected = TEST_FAIL;
+    } else if (!strcmp(scenario, "fault-wrong-address")) {
+        fault.address++;
+        expected = TEST_FAIL;
+    } else if (!strcmp(scenario, "fault-no-address")) {
+        fault.flags = 0;
+        expected = TEST_FAIL;
+    } else if (!strcmp(scenario, "fault-short")) {
+        ctx.events.used->ring[0].len--;
+        expected = TEST_FAIL;
+    } else {
+        assert(!strcmp(scenario, "fault-valid"));
+    }
+    assert(translation_probe_result(&ctx, &fault, outcome) == expected);
+}
 
 static void check_packed_init(void)
 {
@@ -92,6 +133,10 @@ int main(int argc, char **argv)
 {
     assert(argc == 2);
     scenario = argv[1];
+    if (!strncmp(scenario, "fault-", 6)) {
+        check_translation_probe();
+        return 0;
+    }
     if (!strncmp(scenario, "packed-", 7)) {
         check_packed_init();
         return 0;

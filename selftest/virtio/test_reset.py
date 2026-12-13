@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Queue reset completion and MQ acknowledgement checks."""
+"""Guest initialization, queue reset and IOMMU probe checks."""
 
 from pathlib import Path
 import shutil
@@ -33,6 +33,17 @@ class ResetTests(unittest.TestCase):
 
     def test_packed_initialization_distinguishes_unsupported_devices(self):
         for scenario in ("packed-supported", "packed-unsupported"):
+            with self.subTest(scenario=scenario):
+                self.check_scenario(scenario)
+
+    def test_unmapped_tx_accepts_matching_iommu_fault_or_needs_reset(self):
+        for scenario in ("fault-valid", "fault-no-progress", "fault-wedge"):
+            with self.subTest(scenario=scenario):
+                self.check_scenario(scenario)
+
+    def test_unmapped_tx_requires_translation_evidence(self):
+        for scenario in ("fault-absent", "fault-wrong-endpoint",
+                         "fault-wrong-address", "fault-no-address", "fault-short"):
             with self.subTest(scenario=scenario):
                 self.check_scenario(scenario)
 
