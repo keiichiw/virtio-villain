@@ -19,12 +19,12 @@ class ResetTests(unittest.TestCase):
         cls.binary = Path(cls.build.name) / "test"
         subprocess.run(
             ["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-ffunction-sections",
-             "-I", str(ROOT / "include"), '-DRIG_TAG="vv"',
+             "-fdata-sections", "-I", str(ROOT / "include"), '-DRIG_TAG="vv"',
              "-Wl,--gc-sections,--wrap=usleep,--wrap=pread,--wrap=virtio_pci_kick",
              "-o", str(cls.binary), str(ROOT / "selftest/virtio/test_reset.c"),
              str(ROOT / "lib/virtio/virtio_pci.c"), str(ROOT / "lib/virtio/vring.c"),
              str(ROOT / "lib/virtio/vring_packed.c")],
-            check=True, capture_output=True, text=True)
+            check=True, text=True)
 
     def check_scenario(self, scenario):
         result = subprocess.run(
