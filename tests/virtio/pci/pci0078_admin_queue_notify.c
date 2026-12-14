@@ -50,7 +50,7 @@ static test_result_t test_pci_admin_queue_notify(struct virtio_dev *dev)
     /* Just attempt a LIST_QUERY on the admin queue to exercise
      * the notification path. The device may or may not support
      * admin commands, so we accept any completion. */
-    struct virtio_admin_cmd *cmd = rig_alloc_pages(1);
+    struct virtio_admin_cmd_hdr *cmd = rig_alloc_pages(1);
     uint8_t *result = rig_alloc_pages(1);
 
     cmd->opcode = VIRTIO_ADMIN_CMD_LIST_QUERY;

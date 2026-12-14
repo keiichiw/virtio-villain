@@ -50,7 +50,7 @@ static test_result_t test_pci_admin_packed(struct virtio_dev *dev,
     cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
     __sync_synchronize();
 
-    struct virtio_admin_cmd *cmd = rig_alloc_pages(1);
+    struct virtio_admin_cmd_hdr *cmd = rig_alloc_pages(1);
     uint8_t *result = rig_alloc_pages(1);
 
     cmd->opcode = VIRTIO_ADMIN_CMD_LIST_QUERY;
