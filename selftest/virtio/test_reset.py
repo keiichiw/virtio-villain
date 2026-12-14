@@ -39,6 +39,19 @@ class ResetTests(unittest.TestCase):
     def test_expected_failure_preserves_rejection_and_skip(self):
         self.check_scenario("xfail")
 
+    def test_access_platform_omission_recovers_with_either_optional_outcome(self):
+        for scenario in ("features-reject", "features-reject-optional",
+                         "features-accept-optional"):
+            with self.subTest(scenario=scenario):
+                self.check_scenario(scenario)
+
+    def test_access_platform_policy_and_recovery_failures_cannot_pass(self):
+        for scenario in ("features-accept-required", "features-control-failure",
+                         "features-recovery-failure", "features-io-failure",
+                         "features-invalid-status", "features-absent"):
+            with self.subTest(scenario=scenario):
+                self.check_scenario(scenario)
+
     def test_unmapped_tx_accepts_matching_iommu_fault_or_needs_reset(self):
         for scenario in ("fault-valid", "fault-no-progress", "fault-wedge"):
             with self.subTest(scenario=scenario):

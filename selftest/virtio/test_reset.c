@@ -19,6 +19,107 @@ static struct vring *control;
 static const char *scenario;
 static unsigned waits;
 static unsigned kicks;
+static unsigned feature_inits;
+static unsigned feature_io;
+static uint32_t feature_words[4];
+
+static int access_platform_init(struct virtio_dev *dev)
+{
+    assert(dev->common == &cfg);
+    feature_inits++;
+    if (!strcmp(scenario, "features-control-failure") ||
+        (!strcmp(scenario, "features-recovery-failure") && feature_inits == 2))
+        return -1;
+    cfg.device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER |
+                        VIRTIO_STATUS_FEATURES_OK;
+    return 0;
+}
+
+static void access_platform_reset(struct virtio_dev *dev)
+{
+    assert(dev->common == &cfg && feature_inits == 1);
+    cfg.device_status = 0;
+}
+
+static void access_platform_write32(volatile void *address, uint32_t value)
+{
+    if (address == &cfg.driver_feature) {
+        assert(cfg.driver_feature_select < 4);
+        feature_words[cfg.driver_feature_select] = value;
+    }
+    rig_mmio_write32(address, value);
+}
+
+static uint8_t access_platform_status(const volatile void *address)
+{
+    assert(address == &cfg.device_status);
+    if (cfg.device_status & VIRTIO_STATUS_FEATURES_OK) {
+        assert(!(cfg.device_status & VIRTIO_STATUS_DRIVER_OK));
+        assert(feature_words[0] == 0 &&
+               feature_words[1] == (1u << (VIRTIO_F_VERSION_1 - 32)) &&
+               feature_words[2] == 0 && feature_words[3] == 0);
+        if (strncmp(scenario, "features-accept-", 16))
+            cfg.device_status &= ~VIRTIO_STATUS_FEATURES_OK;
+        if (!strcmp(scenario, "features-invalid-status"))
+            cfg.device_status &= ~VIRTIO_STATUS_DRIVER;
+    }
+    return cfg.device_status;
+}
+
+#define virtio_pci_init access_platform_init
+#define virtio_pci_reset access_platform_reset
+#define rig_mmio_write32 access_platform_write32
+#define rig_mmio_read8 access_platform_status
+#include "virtio/access_platform_helpers.h"
+#undef rig_mmio_read8
+#undef rig_mmio_write32
+#undef virtio_pci_reset
+#undef virtio_pci_init
+
+static test_result_t access_platform_io(struct virtio_dev *dev,
+                                         struct vring *queues)
+{
+    assert(dev->common == &cfg && feature_inits == 2);
+    assert(cfg.device_status == (VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER |
+                                 VIRTIO_STATUS_FEATURES_OK | VIRTIO_STATUS_DRIVER_OK));
+    assert(queues[0].queue == 0 && queues[1].queue == 1);
+    assert(queues[0].used->idx == 0 && queues[1].used->idx == 0);
+    feature_io++;
+    return !strcmp(scenario, "features-io-failure") ? TEST_FAIL : TEST_PASS;
+}
+
+static void check_access_platform(void)
+{
+    cfg.num_queues = 2;
+    cfg.queue_size = 16;
+    cfg.device_feature = (1u << (VIRTIO_F_VERSION_1 - 32)) |
+                         (1u << (VIRTIO_F_ACCESS_PLATFORM - 32));
+    int required = strcmp(scenario, "features-accept-optional") &&
+                   strcmp(scenario, "features-reject-optional");
+    test_result_t expected = TEST_FAIL;
+    unsigned inits = 1, io = 0;
+    if (!strcmp(scenario, "features-absent")) {
+        cfg.device_feature = 0;
+        expected = TEST_SKIP;
+        inits = 0;
+    } else if (!strcmp(scenario, "features-reject") ||
+               !strcmp(scenario, "features-reject-optional") ||
+               !strcmp(scenario, "features-accept-optional")) {
+        expected = !strcmp(scenario, "features-reject-optional") ?
+                   TEST_REJECT : TEST_PASS;
+        inits = 2;
+        io = 1;
+    } else if (!strcmp(scenario, "features-recovery-failure")) {
+        inits = 2;
+    } else if (!strcmp(scenario, "features-io-failure")) {
+        inits = 2;
+        io = 1;
+    }
+    struct virtio_dev dev = {.common = &cfg};
+    assert(vv_check_access_platform_omission(&dev, required,
+                                             access_platform_io) == expected);
+    assert(feature_inits == inits && feature_io == io);
+}
 
 static void check_translation_probe(void)
 {
@@ -140,6 +241,10 @@ int main(int argc, char **argv)
 {
     assert(argc == 2);
     scenario = argv[1];
+    if (!strncmp(scenario, "features-", 9)) {
+        check_access_platform();
+        return 0;
+    }
     if (!strncmp(scenario, "fault-", 6)) {
         check_translation_probe();
         return 0;
