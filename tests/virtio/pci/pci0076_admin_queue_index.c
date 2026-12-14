@@ -23,11 +23,13 @@ static test_result_t test_pci_admin_queue_index(struct virtio_dev *dev)
     uint16_t admin_idx = cfg->admin_queue_index;
     uint16_t admin_num = cfg->admin_queue_num;
 
+    if (admin_num == 0)
+        TFAIL("admin_queue_num is 0 despite ADMIN_VQ being negotiated");
+
     /* Basic sanity (spec 4.1.4.3.1): admin queues must start at or after
      * num_queues and fit within the 16-bit queue index space. */
-    if (admin_num > 0 &&
-        (admin_idx < num_queues ||
-         (uint32_t)admin_idx + admin_num > 0x10000u))
+    if (admin_idx < num_queues ||
+        (uint32_t)admin_idx + admin_num > 0x10000u)
         TFAIL("invalid admin queue range: idx=%u num=%u num_queues=%u",
               admin_idx, admin_num, num_queues);
 

@@ -21,7 +21,7 @@ static test_result_t test_pci_admin_queue_select(struct virtio_dev *dev)
 
     uint16_t admin_num = cfg->admin_queue_num;
     if (admin_num == 0)
-        return TEST_SKIP;
+        TFAIL("admin_queue_num is 0 despite ADMIN_VQ being negotiated");
 
     uint16_t admin_idx = cfg->admin_queue_index;
 
