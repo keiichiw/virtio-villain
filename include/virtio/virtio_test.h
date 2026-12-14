@@ -67,9 +67,9 @@ struct mmio_test_variant {
 #define TEST_FLAG_DEV_ONLY  128
 /*
  * Expected-fail marker. A test with this flag inverts its verdict:
- * a non-PASS outcome (FAIL/REJECT/WEDGED) becomes XFAIL (counted as
- * success), and PASS becomes XPASS (counted as a failure, signaling
- * that the underlying bug is fixed and the marker should be removed).
+ * FAIL and WEDGED become XFAIL, and PASS becomes XPASS (counted as a
+ * failure, signaling that the underlying bug is fixed and the marker
+ * should be removed). REJECT and SKIP keep their original verdicts.
  */
 
 #define VIRTIO_SPEC_VERSION(major, minor) (((major) << 8) | (minor))

@@ -1,4 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
+/* Renaming main removes its implicit return. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wreturn-type"
+#define main guest_main
+#include "../../bin/virtio/init.c"
+#undef main
+#pragma GCC diagnostic pop
+
 #include <assert.h>
 #include <errno.h>
 
@@ -6,7 +14,6 @@
 #include "../../tests/virtio/net/n0108_mq_config_queue_reset.c"
 #include "../../tests/virtio/net/n0130_iommu_tx_straddle.c"
 
-int vv_wait_scale = 1;
 static struct virtio_pci_common_cfg cfg;
 static struct vring *control;
 static const char *scenario;
@@ -135,6 +142,18 @@ int main(int argc, char **argv)
     scenario = argv[1];
     if (!strncmp(scenario, "fault-", 6)) {
         check_translation_probe();
+        return 0;
+    }
+    if (!strcmp(scenario, "xfail")) {
+        struct test_entry test = {.flags = TEST_FLAG_XFAIL};
+        assert(apply_xfail(&test, TEST_PASS) == TEST_XPASS);
+        assert(apply_xfail(&test, TEST_FAIL) == TEST_XFAIL);
+        assert(apply_xfail(&test, TEST_WEDGED) == TEST_XFAIL);
+        assert(apply_xfail(&test, TEST_REJECT) == TEST_REJECT);
+        assert(apply_xfail(&test, TEST_SKIP) == TEST_SKIP);
+        test.flags = 0;
+        assert(apply_xfail(&test, TEST_FAIL) == TEST_FAIL);
+        assert(apply_xfail(&test, TEST_PASS) == TEST_PASS);
         return 0;
     }
     if (!strncmp(scenario, "packed-", 7)) {

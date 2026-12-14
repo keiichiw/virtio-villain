@@ -36,6 +36,9 @@ class ResetTests(unittest.TestCase):
             with self.subTest(scenario=scenario):
                 self.check_scenario(scenario)
 
+    def test_expected_failure_preserves_rejection_and_skip(self):
+        self.check_scenario("xfail")
+
     def test_unmapped_tx_accepts_matching_iommu_fault_or_needs_reset(self):
         for scenario in ("fault-valid", "fault-no-progress", "fault-wedge"):
             with self.subTest(scenario=scenario):
