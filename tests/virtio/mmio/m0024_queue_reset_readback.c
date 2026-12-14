@@ -40,6 +40,15 @@ static test_result_t do_test(struct virtio_mmio_dev *dev)
     if (val != 0 && val != 1)
         TFAIL("val != 0 && val != 1");
 
+    for (int i = 0; val != 0 && i < 1000; i++) {
+        usleep(1000);
+        val = mmio_read32(dev, VIRTIO_MMIO_QUEUE_RESET);
+    }
+    if (val != 0)
+        TFAIL("QueueReset did not clear");
+    if (mmio_read32(dev, VIRTIO_MMIO_QUEUE_READY) != 0)
+        TFAIL("QueueReady != 0 after QueueReset");
+
     return TEST_PASS;
 }
 
