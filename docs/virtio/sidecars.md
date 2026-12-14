@@ -6,6 +6,8 @@ The guest checks device behavior before and after the action. A passing result r
 
 A test is skipped when the required device or host control is unavailable. A skip means the scenario was not exercised. It does not prove that the VMM cannot support it.
 
+A sidecar can restrict a test to backends that implement the device policy under test. Requiring `ACCESS_PLATFORM` is one such policy rather than a universal Virtio requirement.
+
 Lifecycle tests that acknowledge host actions through the test disk require the raw disk format. Save and restore tests require successful restoration, not just snapshot creation.
 
 Network tests that inject or capture frames run Cloud Hypervisor and QEMU in a private network namespace with a TAP interface, so that host traffic cannot reach the guest. Unprivileged runs also create a user namespace. Root runs retain the host user namespace so that files owned by the invoking user remain accessible. QEMU gets two queue pairs there. These tests require `unshare`, `nsenter` and `ip`. Unprivileged runs also require unprivileged user namespaces. OpenVMM receives injected payloads through port forwarding and cannot capture transmitted frames, so tests that verify transmitted frames on the host skip there.
