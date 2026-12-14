@@ -271,6 +271,8 @@ that point on without operator intervention. FAIL indicates a VMM bug
 such as a crash or core dump. The `run` script exits nonzero if
 there are any FAILs or WEDGEDs.
 
+For tests marked as expected failures, FAIL and WEDGED become XFAIL. PASS becomes XPASS and fails the run. REJECT and SKIP keep their original verdicts.
+
 With `--retries N` a failing test is rerun. A test that then reaches an
 acceptable verdict is reported under its real verdict (PASS, REJECT or
 SKIP) and listed at the end under RETRIED with the sequence of attempt
