@@ -157,6 +157,98 @@ int rig_dt_resource(const char *root, const char *node, struct rig_resource *res
     return 0;
 }
 
+/* Return 1 with the next iomem entry, 0 at the end or -1 with errno. */
+static int iomem_entry(FILE *file, char *line, size_t size, uint64_t *start,
+                       uint64_t *end, const char **label)
+{
+    if (!fgets(line, size, file)) {
+        if (ferror(file)) {
+            errno = EIO;
+            return -1;
+        }
+        return 0;
+    }
+    unsigned long long first, last;
+    int offset = 0;
+    if (sscanf(line, " %llx-%llx : %n", &first, &last, &offset) != 2 || !offset ||
+        last < first) {
+        errno = EINVAL;
+        return -1;
+    }
+    char *text = line + offset;
+    size_t length = strlen(text);
+    while (length && isspace((unsigned char)text[length - 1]))
+        text[--length] = '\0';
+    *start = first;
+    *end = last;
+    *label = text;
+    return 1;
+}
+
+static int bus_window(const char *label)
+{
+    return !strncmp(label, "PCI Bus ", 8);
+}
+
+int rig_memory_hole(const char *iomem, struct rig_resource *hole)
+{
+    FILE *file = fopen(iomem, "r");
+    if (!file)
+        return -1;
+    char line[1024];
+    const char *label;
+    uint64_t start, end, base = 0, limit = 0;
+    int status, hidden = 0;
+    while ((status = iomem_entry(file, line, sizeof(line), &start, &end, &label)) > 0) {
+        if (strncmp(label, "System RAM", 10))
+            continue;
+        if (!end) {
+            hidden = 1;
+        } else if (end == UINT64_MAX) {
+            status = -1;
+            errno = ENODEV;
+            break;
+        } else if (end + 1 > base) {
+            base = end + 1;
+        }
+    }
+    if (!status && (hidden || !base)) {
+        status = -1;
+        errno = hidden ? EACCES : ENODEV;
+    }
+    for (int moved = 1; !status && moved;) {
+        moved = 0;
+        rewind(file);
+        while ((status = iomem_entry(file, line, sizeof(line), &start, &end, &label)) > 0) {
+            if (bus_window(label) || start > base || end < base)
+                continue;
+            if (end == UINT64_MAX) {
+                status = -1;
+                errno = ENODEV;
+                break;
+            }
+            base = end + 1;
+            moved = 1;
+        }
+    }
+    if (!status) {
+        rewind(file);
+        while ((status = iomem_entry(file, line, sizeof(line), &start, &end, &label)) > 0) {
+            if (!bus_window(label) && start > base && (!limit || start < limit))
+                limit = start;
+        }
+    }
+    int error = errno;
+    if (fclose(file) != 0 && !status)
+        return -1;
+    if (status) {
+        errno = error;
+        return -1;
+    }
+    *hole = (struct rig_resource){base, limit ? limit - base : UINT64_MAX - base + 1};
+    return 0;
+}
+
 int rig_platform_resource(const char *device, const char *iomem,
                            struct rig_resource *resource)
 {

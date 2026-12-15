@@ -19,6 +19,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include "rig/platform.h"
+
 #define PAGE_SIZE 4096
 
 #define rig_log(fmt, ...) \
@@ -59,26 +61,19 @@ static inline uint64_t rig_virt_to_phys(void *vaddr)
     return pfn * PAGE_SIZE + ((uint64_t)vaddr & (PAGE_SIZE - 1));
 }
 
-/* Return the first byte past the highest System RAM region in
- * /proc/iomem, or 0 if it cannot be determined. */
+/*
+ * Return the first guest physical address above all RAM that no resource
+ * in /proc/iomem claims, or 0 if it cannot be determined or the unclaimed
+ * range is smaller than a page. Reserved firmware memory directly above
+ * System RAM can still be backed, so the result can lie above it. Callers
+ * link lib/rig/platform.c.
+ */
 static inline uint64_t rig_parse_ram_top(void)
 {
-    FILE *f = fopen("/proc/iomem", "r");
-    if (!f)
+    struct rig_resource hole;
+    if (rig_memory_hole("/proc/iomem", &hole) < 0 || hole.size < PAGE_SIZE)
         return 0;
-
-    uint64_t top = 0;
-    char line[256];
-    while (fgets(line, sizeof(line), f)) {
-        uint64_t lo, hi;
-        char rest[128];
-        if (sscanf(line, " %lx-%lx : %127[^\n]", &lo, &hi, rest) == 3) {
-            if (strstr(rest, "System RAM") && hi + 1 > top)
-                top = hi + 1;
-        }
-    }
-    fclose(f);
-    return top;
+    return hole.base;
 }
 
 /*

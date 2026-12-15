@@ -36,6 +36,8 @@ class PlatformTests(unittest.TestCase):
             function.restype = ctypes.c_int
         cls.library.rig_dt_compatible.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
         cls.library.rig_dt_compatible.restype = ctypes.c_int
+        cls.library.rig_memory_hole.argtypes = [ctypes.c_char_p, ctypes.POINTER(Resource)]
+        cls.library.rig_memory_hole.restype = ctypes.c_int
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -51,6 +53,53 @@ class PlatformTests(unittest.TestCase):
         status = getattr(self.library, name)(os.fsencode(first), os.fsencode(second),
                                              ctypes.byref(result))
         return status, result
+
+    def hole(self, text):
+        iomem = self.root / "iomem"
+        iomem.write_text(text)
+        result = Resource()
+        status = self.library.rig_memory_hole(os.fsencode(iomem), ctypes.byref(result))
+        return status, result.base, result.size
+
+    def test_memory_hole_skips_reserved_ranges_and_bus_windows(self):
+        # QEMU with SeaBIOS keeps backed reserved memory above System RAM.
+        status, base, size = self.hole(
+            "00001000-0009fbff : System RAM\n"
+            "00100000-1ffd9fff : System RAM\n"
+            "  01000000-01ce22f7 : Kernel code\n"
+            "1ffda000-1fffffff : Reserved\n"
+            "20000000-febfffff : PCI Bus 0000:00\n"
+            "  fd000000-fdffffff : 0000:00:02.0\n"
+            "fec00000-fec003ff : IOAPIC 0\n")
+        self.assertEqual((status, base, size), (0, 0x20000000, 0xdd000000))
+        status, base, size = self.hole(
+            "00100000-1fffffff : System RAM\n"
+            "c0000000-e7ffffff : PCI Bus 0000:00\n"
+            "  c0000000-c007ffff : 0000:00:02.0\n")
+        self.assertEqual((status, base, size), (0, 0x20000000, 0xa0000000))
+        status, base, size = self.hole(
+            "20001000-20001fff : Reserved\n"
+            "00100000-1fffffff : System RAM\n"
+            "20000000-20000fff : ACPI Tables\n")
+        self.assertEqual((status, base, size), (0, 0x20002000, 2**64 - 0x20002000))
+
+    def test_memory_hole_rejects_hidden_malformed_and_absent_ranges(self):
+        cases = (
+            ("00000000-00000000 : System RAM\n", errno.EACCES),
+            ("00100000-1fffffff System RAM\n", errno.EINVAL),
+            ("1fffffff-00100000 : System RAM\n", errno.EINVAL),
+            ("00100000-1fffffff : Reserved\n", errno.ENODEV),
+            ("00100000-1fffffff : System RAM\n"
+             "20000000-ffffffffffffffff : Reserved\n", errno.ENODEV),
+        )
+        for text, error in cases:
+            with self.subTest(text=text):
+                self.assertEqual(self.hole(text)[0], -1)
+                self.assertEqual(ctypes.get_errno(), error)
+        missing = self.root / "missing"
+        self.assertEqual(self.library.rig_memory_hole(os.fsencode(missing),
+                                                      ctypes.byref(Resource())), -1)
+        self.assertEqual(ctypes.get_errno(), errno.ENOENT)
 
     def test_platform_memory_filter_and_exact_iomem_fallback(self):
         device = self.root / "device"
