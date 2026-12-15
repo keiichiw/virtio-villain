@@ -9,12 +9,14 @@
  * another DMA to the same range, verifying the device handles the
  * sequence without wedging.
  */
-#include "virtio/virtio_test.h"
-#include "virtio/virtio_iommu.h"
+#include "virtio/iommu_dma_helpers.h"
 
 static test_result_t test_iommu_map_dma_unmap(struct virtio_dev *dev,
                                               struct vring *vr)
 {
+    uint32_t endpoint;
+    VV_TRY(iommu_blk_endpoint(&endpoint));
+
     struct virtio_iommu_req_attach *a = rig_alloc_pages(1);
     struct virtio_iommu_req_map    *m = rig_alloc_pages(1);
     struct virtio_iommu_req_unmap  *u = rig_alloc_pages(1);
@@ -22,7 +24,7 @@ static test_result_t test_iommu_map_dma_unmap(struct virtio_dev *dev,
 
     a->head.type = VIRTIO_IOMMU_T_ATTACH;
     a->domain = 7;
-    a->endpoint = 0;
+    a->endpoint = endpoint;
     a->tail.status = 0xFF;
 
     /* Map a 4 KiB window */
@@ -44,7 +46,7 @@ static test_result_t test_iommu_map_dma_unmap(struct virtio_dev *dev,
 
     d->head.type = VIRTIO_IOMMU_T_DETACH;
     d->domain = 7;
-    d->endpoint = 0;
+    d->endpoint = endpoint;
     d->tail.status = 0xFF;
 
     uint64_t a_phys = rig_virt_to_phys(a);

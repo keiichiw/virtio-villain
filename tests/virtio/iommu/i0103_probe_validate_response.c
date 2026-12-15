@@ -11,8 +11,7 @@
  * (2) the device wrote into the properties area, and (3) the first
  * property type code is NONE (empty) or RESV_MEM.
  */
-#include "virtio/virtio_test.h"
-#include "virtio/virtio_iommu.h"
+#include "virtio/iommu_dma_helpers.h"
 
 #define VIRTIO_IOMMU_PROBE_T_NONE     0
 #define VIRTIO_IOMMU_PROBE_T_RESV_MEM 1
@@ -32,6 +31,9 @@ static test_result_t test_iommu_probe_validate(struct virtio_dev *dev,
     if (probe_size == 0)
         return TEST_SKIP; /* device exposes no properties area */
 
+    uint32_t endpoint;
+    VV_TRY(iommu_blk_endpoint(&endpoint));
+
     /*
      * Request buffer laid out per spec 5.13.6.5:
      *   [0 .. 72)                head, endpoint, reserved   (readable)
@@ -45,7 +47,7 @@ static test_result_t test_iommu_probe_validate(struct virtio_dev *dev,
 
     struct virtio_iommu_req_head *head = (struct virtio_iommu_req_head *)buf;
     head->type = VIRTIO_IOMMU_T_PROBE;
-    *(uint32_t *)(buf + sizeof(*head)) = 0; /* endpoint 0 */
+    *(uint32_t *)(buf + sizeof(*head)) = endpoint;
 
     uint8_t *props = buf + PROBE_HEADER_LEN;
     struct virtio_iommu_req_tail *tail =

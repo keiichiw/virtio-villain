@@ -43,6 +43,25 @@ static inline test_result_t iommu_dma_request(struct iommu_dma *ctx, void *req,
     return TEST_PASS;
 }
 
+/* The fixture uses the PCI requester ID as the virtio-iommu endpoint ID. */
+static inline test_result_t iommu_pci_endpoint(const char *path, uint32_t *endpoint)
+{
+    unsigned segment, bus, slot, function;
+    if (sscanf(pci_slot_bdf(path), "%x:%x:%x.%x", &segment, &bus, &slot,
+               &function) != 4)
+        TFAIL("cannot parse PCI address %s", path);
+    *endpoint = bus << 8 | slot << 3 | function;
+    return TEST_PASS;
+}
+
+static inline test_result_t iommu_blk_endpoint(uint32_t *endpoint)
+{
+    char path[256];
+    if (virtio_pci_find_slot(VIRTIO_PCI_DEVICE_BLK, NULL, path, sizeof(path)) < 0)
+        TSKIP("IOMMU test requires a virtio-blk endpoint");
+    return iommu_pci_endpoint(path, endpoint);
+}
+
 /* Open virtio-iommu and derive the endpoint ID of dev from its BDF. */
 static inline test_result_t iommu_dma_open(struct iommu_dma *ctx,
                                            struct virtio_dev *dev)
@@ -50,11 +69,7 @@ static inline test_result_t iommu_dma_open(struct iommu_dma *ctx,
     memset(ctx, 0, sizeof(*ctx));
     if (!virtio_pci_feature_offered(dev, VIRTIO_F_ACCESS_PLATFORM))
         TSKIP("device is not behind a platform IOMMU");
-    unsigned domain, bus, slot, function;
-    if (sscanf(pci_slot_bdf(dev->slot), "%x:%x:%x.%x", &domain, &bus, &slot,
-               &function) != 4)
-        TFAIL("cannot parse PCI address %s", dev->slot);
-    ctx->endpoint = bus << 8 | slot << 3 | function;
+    VV_TRY(iommu_pci_endpoint(dev->slot, &ctx->endpoint));
     if (virtio_pci_find(VIRTIO_PCI_DEVICE_IOMMU, &ctx->iommu) < 0)
         TSKIP("no virtio-iommu device");
     if (!virtio_pci_feature_offered(&ctx->iommu, VIRTIO_IOMMU_F_MAP_UNMAP))

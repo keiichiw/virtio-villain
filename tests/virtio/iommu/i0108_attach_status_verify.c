@@ -6,17 +6,19 @@
  * is exactly 0 (S_OK). Prior attach tests often batch with MAP
  * or DETACH; this isolates the attach response.
  */
-#include "virtio/virtio_test.h"
-#include "virtio/virtio_iommu.h"
+#include "virtio/iommu_dma_helpers.h"
 
 static test_result_t test_iommu_attach_verify(struct virtio_dev *dev,
                                               struct vring *vr)
 {
+    uint32_t endpoint;
+    VV_TRY(iommu_blk_endpoint(&endpoint));
+
     struct virtio_iommu_req_attach *a = rig_alloc_pages(1);
 
     a->head.type = VIRTIO_IOMMU_T_ATTACH;
     a->domain = 50;
-    a->endpoint = 0;
+    a->endpoint = endpoint;
     a->tail.status = 0xFF;
 
     vv_desc(vr, 0, a, sizeof(*a) - sizeof(a->tail), VRING_DESC_F_NEXT, 1);

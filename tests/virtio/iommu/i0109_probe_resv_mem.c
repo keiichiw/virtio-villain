@@ -10,8 +10,7 @@
  * RESV_MEM property, verify length is 20, the subtype is RESERVED or
  * MSI, the range is non-empty, and the entry fits in probe_size.
  */
-#include "virtio/virtio_test.h"
-#include "virtio/virtio_iommu.h"
+#include "virtio/iommu_dma_helpers.h"
 
 #define PROBE_T_MASK          0x0fff
 #define PROBE_T_NONE          0
@@ -46,6 +45,9 @@ static test_result_t test_iommu_probe_resv_mem(struct virtio_dev *dev,
     if (probe_size < 4)
         return TEST_SKIP;
 
+    uint32_t endpoint;
+    VV_TRY(iommu_blk_endpoint(&endpoint));
+
     uint8_t *buf = rig_alloc_pages((PROBE_HEADER_LEN + probe_size +
                                    sizeof(struct virtio_iommu_req_tail) +
                                    4095) / 4096);
@@ -53,7 +55,7 @@ static test_result_t test_iommu_probe_resv_mem(struct virtio_dev *dev,
 
     struct virtio_iommu_req_head *head = (struct virtio_iommu_req_head *)buf;
     head->type = VIRTIO_IOMMU_T_PROBE;
-    *(uint32_t *)(buf + sizeof(*head)) = 0; /* endpoint 0 */
+    *(uint32_t *)(buf + sizeof(*head)) = endpoint;
 
     uint8_t *props = buf + PROBE_HEADER_LEN;
     struct virtio_iommu_req_tail *tail =
