@@ -3,9 +3,9 @@
  * RNG0029: writable descriptor whose base sits past the end of RAM.
  *
  * Sibling to RNG0004. There the base is a valid in-range GPA and only
- * the tail runs past the top of System RAM, so the device has to
- * validate addr + len. Here the base itself is the first byte past the
- * top of System RAM, so the whole descriptor is out of range and the
+ * the tail runs past the end of guest memory, so the device has to
+ * validate addr + len. Here the base itself is the first unbacked
+ * address above RAM, so the whole descriptor is out of range and the
  * device must reject it on the base alone, before any length
  * arithmetic. Unlike RNG0005, which points at a wildly bogus address,
  * this base is adjacent to the real boundary and exercises an
@@ -28,7 +28,7 @@ static test_result_t test_rng_base_past_ram(struct virtio_dev *dev,
         return TEST_SKIP;
 
     /*
-     * The base is the first byte past the top of System RAM, so the
+     * The base is the first unbacked address above RAM, so the
      * entire descriptor lies outside the guest's mapping.
      */
     vring_raw_set_desc(vr, 0, ram_top, PAGE_SIZE, VRING_DESC_F_WRITE, 0);
