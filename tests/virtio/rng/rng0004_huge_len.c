@@ -13,7 +13,7 @@
  * or refuse the descriptor entirely. It must not access memory
  * outside the guest's mapping or crash the VMM.
  *
- * This test uses rig_parse_ram_top() to locate the top of System RAM,
+ * This test uses rig_parse_ram_top() to locate the end of guest memory,
  * allocates a page whose base sits as close as possible below that
  * top, and programs a writable descriptor whose base is that page but
  * whose length crosses far past the end of guest RAM. Placing the base
