@@ -204,7 +204,7 @@ static int run_test_packed(struct test_entry *t)
         return 0;
     }
 
-    int init_result = virtio_pci_init_packed(&dev);
+    int init_result = virtio_pci_init_packed_features(&dev, (uint64_t)t->required_features);
     if (init_result == -ENOTSUP) {
         printf("[SKIP] %s (packed queues not supported)\n", t->name);
         return 0;

@@ -52,7 +52,7 @@ void vring_packed_attach(struct virtio_dev *dev, struct vring_packed *vr,
     __sync_synchronize();
 }
 
-int virtio_pci_init_packed(struct virtio_dev *dev)
+int virtio_pci_init_packed_features(struct virtio_dev *dev, uint64_t wanted)
 {
     volatile struct virtio_pci_common_cfg *cfg = dev->common;
 
@@ -82,13 +82,17 @@ int virtio_pci_init_packed(struct virtio_dev *dev)
     uint32_t features_hi = cfg->device_feature;
     if (!(features_hi & (1u << (VIRTIO_F_RING_PACKED - 32))))
         return -ENOTSUP;
+    cfg->device_feature_select = 0;
+    __sync_synchronize();
+    uint32_t features_lo = cfg->device_feature;
 
-    /* Negotiate RING_PACKED with the base transport features. */
+    /* Negotiate RING_PACKED, the base transport features and offered wanted features. */
     cfg->driver_feature_select = 0;
-    cfg->driver_feature = 0;
+    cfg->driver_feature = (uint32_t)wanted & features_lo;
     cfg->driver_feature_select = 1;
     cfg->driver_feature = virtio_pci_base_features_hi(dev) |
-                          (1u << (VIRTIO_F_RING_PACKED - 32));
+                          (1u << (VIRTIO_F_RING_PACKED - 32)) |
+                          ((uint32_t)(wanted >> 32) & features_hi);
     cfg->device_status |= VIRTIO_STATUS_FEATURES_OK;
     __sync_synchronize();
 
@@ -100,6 +104,11 @@ int virtio_pci_init_packed(struct virtio_dev *dev)
         usleep(1000);
     }
     return -1;
+}
+
+int virtio_pci_init_packed(struct virtio_dev *dev)
+{
+    return virtio_pci_init_packed_features(dev, 0);
 }
 
 int vring_packed_submit_chain(struct vring_packed *vr,

@@ -70,6 +70,9 @@ void vring_packed_attach(struct virtio_dev *dev, struct vring_packed *vr,
  */
 int virtio_pci_init_packed(struct virtio_dev *dev);
 
+/* Same as virtio_pci_init_packed and also accept wanted features the device offers. */
+int virtio_pci_init_packed_features(struct virtio_dev *dev, uint64_t wanted);
+
 int vring_packed_submit_chain(struct vring_packed *vr,
                               const struct vring_packed_desc *descriptors,
                               unsigned count, uint16_t id,
