@@ -2,67 +2,56 @@
 /*
  * T0058: indirect_cross_page_unmapped
  *
- * Create an indirect descriptor table that spans a page boundary where
- * the second page is unmapped. The device must either reject the
- * descriptor or fault gracefully rather than crashing when it walks
- * past the page boundary into invalid memory.
+ * Place the final entry of an indirect table at the first guest physical
+ * address above RAM that no resource claims. The header and data entries
+ * end a page the test owns below that hole and the data entry chains to
+ * the entry in the hole. The device must reject the chain or fault
+ * gracefully rather than crash when it reads the unbacked entry.
+ *
+ * Unmapping a guest virtual page leaves its guest physical memory backed,
+ * so the inaccessible range comes from the guest memory map. The test
+ * skips when no owned page lies within reach of the hole through a 16 bit
+ * next index.
  */
 #include "virtio/virtio_test.h"
 
 static test_result_t test_indirect_cross_page(struct virtio_dev *dev,
                                               struct vring *vr)
 {
+    if (!virtio_pci_feature_offered(dev, VIRTIO_F_INDIRECT_DESC))
+        return TEST_SKIP;
+
+    uint64_t hole = rig_parse_ram_top();
+    uint64_t page_phys;
+    uint8_t *page = hole ? rig_alloc_page_near_ram_top(hole, &page_phys) : NULL;
+    if (!page)
+        TSKIP("no owned page below the guest memory hole");
+
+    struct vring_desc *indirect =
+        (struct vring_desc *)(page + PAGE_SIZE - 2 * sizeof(*indirect));
+    uint64_t table = page_phys + PAGE_SIZE - 2 * sizeof(*indirect);
+    uint64_t last = (hole - table + sizeof(*indirect) - 1) / sizeof(*indirect);
+    if (last >= UINT16_MAX)
+        TSKIP("guest memory hole at 0x%llx is beyond indirect reach of 0x%llx",
+              (unsigned long long)hole, (unsigned long long)table);
+
     struct virtio_blk_outhdr *hdr = blk_hdr(VIRTIO_BLK_T_IN, 0);
     uint8_t *data = rig_alloc_pages(1);
-    uint8_t *status = rig_alloc_pages(1);
-
-    *status = 0xFF;
-
-    uint64_t hdr_phys = rig_virt_to_phys(hdr);
-    uint64_t data_phys = rig_virt_to_phys(data);
-    (void)status;
-
-    /*
-     * Allocate 2 pages, then unmap the second one to create an
-     * accessible-then-hole layout. Place the indirect table at the
-     * end of page 1 so it spans into unmapped page 2.
-     */
-    void *two_pages = mmap(NULL, 2 * PAGE_SIZE, PROT_READ | PROT_WRITE,
-                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_LOCKED, -1, 0);
-    if (two_pages == MAP_FAILED)
-        return TEST_SKIP;
-
-    /* Unmap the second page */
-    if (munmap((char *)two_pages + PAGE_SIZE, PAGE_SIZE) < 0)
-        return TEST_SKIP;
-
-    /*
-     * Place 3 indirect descriptors starting 32 bytes before page end.
-     * Each desc is 16 bytes, so desc[0] fits in page 1, desc[1] spans
-     * into unmapped page 2.
-     */
-    struct vring_desc *indirect = (struct vring_desc *)
-        ((char *)two_pages + PAGE_SIZE - 2 * sizeof(struct vring_desc));
-
-    indirect[0].addr = hdr_phys;
+    indirect[0].addr = rig_virt_to_phys(hdr);
     indirect[0].len = sizeof(*hdr);
     indirect[0].flags = VRING_DESC_F_NEXT;
     indirect[0].next = 1;
-    indirect[1].addr = data_phys;
+    indirect[1].addr = rig_virt_to_phys(data);
     indirect[1].len = 512;
     indirect[1].flags = VRING_DESC_F_NEXT | VRING_DESC_F_WRITE;
-    indirect[1].next = 2;
-    /* desc[2] would be in unmapped memory - we claim 3 descs */
+    indirect[1].next = (uint16_t)last;
 
-    uint64_t indirect_phys = rig_virt_to_phys(indirect);
-
-    /* Indirect descriptor claiming 3 entries but only 2 are accessible */
-    vring_raw_set_desc(vr, 0, indirect_phys, 3 * sizeof(struct vring_desc),
+    vring_raw_set_desc(vr, 0, table, (uint32_t)((last + 1) * sizeof(*indirect)),
                        VRING_DESC_F_INDIRECT, 0);
-
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(T0058, VIRTIO_PCI_DEVICE_BLK, test_indirect_cross_page,
-              "Indirect table spanning page boundary with 2nd page unmapped",
-              VIRTIO_SPEC_V1_2, "2.7.5.3");
+REGISTER_TEST_REQUIRES(T0058, VIRTIO_PCI_DEVICE_BLK, test_indirect_cross_page,
+                       "Indirect table entry in the guest memory hole",
+                       VIRTIO_SPEC_V1_2, "2.7.5.3",
+                       (1ULL << VIRTIO_F_INDIRECT_DESC), 0);
