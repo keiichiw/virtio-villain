@@ -2,6 +2,12 @@
 
 These rules apply throughout the repository. See [the Rig documentation](docs/rig/README.md) for existing shared interfaces and suite layout.
 
+## Documents
+
+- Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commit format, code style and adding tests or devices.
+- Follow [SECURITY.md](SECURITY.md) when a test triggers a crash, panic or memory safety bug in a VMM. Report it privately to the security contact of that project. Do not file public issues that describe reproducers for unpatched VMM bugs. Treat a finding as sensitive when unsure.
+- [CI](.github/workflows/selftest.yml) also builds with musl and for aarch64 and runs a UEFI smoke test. [.gitlint](.gitlint) checks commit messages.
+
 ## Ownership
 
 - Rig owns reusable mechanisms independent of the protocol or device under test. Suites own protocol semantics, device fixtures, wire formats, feature selection, kernel policy and verdict interpretation.
@@ -16,7 +22,7 @@ These rules apply throughout the repository. See [the Rig documentation](docs/ri
 - Extract reusable fuzz campaign orchestration without moving suite input formats, mutations, seed policy or protocol specific fault interpretation.
 - Extract reusable performance aggregation, comparison mechanics and latency sampling without moving suite report schemas, experiment policy or queue operations.
 - Keep generic PCI capability traversal and platform resource discovery separate from protocol specific decoding and device matching. Shared discovery must validate its inputs rather than preserve fixed platform assumptions as a generic contract.
-- Use existing Rig process supervision and scoped resource cleanup for auxiliary processes and owned temporary resources. Daemon arguments, device selection and backing file policy remain suite owned.
+- Launch auxiliary processes such as daemons through `rig.process.spawn`, which stops them when its scope ends. Register their temporary files in the same cleanup scope. Daemon arguments, device selection and backing file policy remain suite owned.
 - Prefer the smallest useful interface. Do not move whole modules merely because they contain some reusable code. Do not create speculative frameworks or abstractions for trivial single use helpers.
 
 ## Behavior preservation
@@ -32,4 +38,6 @@ These rules apply throughout the repository. See [the Rig documentation](docs/ri
 - Add tests for new or fixed behavior where possible. A bug fix needs a regression test that fails without the fix.
 - Search existing selftests first. Extend an existing test rather than duplicating coverage.
 - Run `make selftest` and `make lint` for every change, not only shared code.
-- Appliance runs are optional. Run them when the change affects boot, launch, device fixtures or verdict handling and the host supports them. Report which runs were not possible.
+- Run appliance tests when the change affects guest code, boot and launch, device fixtures or verdict handling. Test on at least one VMM the suite supports and preferably on all of them, since VMMs differ in memory layout, offered features and error handling. Virtio supports Cloud Hypervisor, QEMU and OpenVMM. MSHV supports Cloud Hypervisor and OpenVMM. Ask for VMM executables that are not on PATH. Ask before MSHV appliance runs, since a nested run can hang the host. Report which VMMs and runs were not possible.
+- For Virtio, compare an unexpected verdict with QEMU, which implements the most devices and both transports. A failure on both VMMs points to the test and a failure on one points to VMM specific behavior. The specification decides which behavior is correct.
+- Comparing verdicts with an unmodified build of the base commit separates regressions from preexisting failures and flaky tests.
