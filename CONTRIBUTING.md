@@ -10,7 +10,7 @@ Open an issue first for non trivial changes such as new device support, shared A
 
 ## Rig
 
-Rig holds shared mechanisms. Device models, fixtures, test policy and suite names stay in the suites. Each suite supplies its tag and record prefix. Keep the result protocol and report formats stable.
+Rig holds shared mechanisms. Device protocols, fixtures, test policy and suite names stay in the suites. Each suite supplies its tag and record prefix. Keep the result protocol and report formats stable.
 
 The base profile in `kernel/rig` holds appliance plumbing. Generic optional features belong in `kernel/rig/fragments`. Options selecting what a suite tests belong in the suite profile. Add abstractions for actual suite needs rather than hypothetical consumers.
 
@@ -29,7 +29,7 @@ For host actions such as hot plug, snapshot or pause, add a Python sidecar besid
 
 Packed tests use `REGISTER_TEST_PACKED`. Use `REGISTER_TEST_PACKED_Q` to select an explicit queue, such as RX queue 0 for network tests. Use `REGISTER_TEST_PACKED_REQUIRES` to also negotiate features such as indirect descriptors.
 
-The context provides `backend.name`, `vmm_pid`, `tmpdir`, `api_sock`, `disk`, `log()`, `wait_text(pattern, timeout)`, `stop_event` and `vm_api(command, args)`. The last helper uses `ch-remote` for Cloud Hypervisor and QMP for QEMU. Skip when the backend is unsupported or `api_sock` is `None`. The guest reports SKIP if the host action did not happen and FAIL only when the host acted and the device violated the specification. See [Host side sidecars](docs/virtio/README.md#host-side-sidecars).
+The context provides `backend.name`, `vmm_pid`, `tmpdir`, `api_sock`, `disk`, `log()`, `skip(reason)`, `wait_text(pattern, timeout)`, `stop` and `vm_api(command, args)`. The last helper uses `ch-remote` for Cloud Hypervisor, QMP for QEMU and the console for OpenVMM. Skip when the backend is unsupported or `api_sock` is `None`. The guest reports SKIP if the host action did not happen and FAIL only when the host acted and the device violated the specification. See [Host side sidecars](docs/virtio/README.md#host-side-sidecars).
 
 ### Adding a device
 
@@ -39,7 +39,7 @@ The context provides `backend.name`, `vmm_pid`, `tmpdir`, `api_sock`, `disk`, `l
 4. Update discovery in `bin/virtio/init.c` if needed.
 5. Update the coverage table in [the Virtio README](docs/virtio/README.md).
 
-Use C89 with selected C99 features. Harness paths use the fixed page pool through `rig_alloc_pages` rather than dynamic allocation. Keep functions static unless they belong to the library API.
+Use C11 with GNU extensions, which the default compiler mode accepts. Allocate memory that a device accesses with `rig_alloc_pages`, which returns locked, zeroed and page aligned memory. Keep functions static unless they belong to the library API.
 
 ## MSHV
 
