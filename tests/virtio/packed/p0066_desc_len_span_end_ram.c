@@ -6,19 +6,22 @@
  * at the last valid byte of guest RAM. The transfer is legal, but it
  * exercises whether the device range check is off by one at the top of
  * the memory slot. The device must complete or reject cleanly without
- * reading one byte past the slot.
+ * reading one byte past the slot. The device writes the buffer, so the
+ * test skips unless it owns the page directly below the end of guest
+ * memory.
  */
 #include "virtio/virtio_test.h"
 #include "virtio/packed_util.h"
 
-/* Assume 512 MiB RAM, matching the split ring twin. */
-#define RAM_END 0x20000000ULL
-
 static test_result_t test_packed_desc_len_span_end_ram(struct virtio_dev *dev,
                                                       struct vring_packed *vr)
 {
-    return pk_blk_chain(dev, vr, VIRTIO_BLK_T_IN, RAM_END - 512, 512,
-                        VRING_PACKED_DESC_F_WRITE);
+    uint64_t ram_top = rig_parse_ram_top();
+    uint64_t page_phys;
+    if (!ram_top || !rig_alloc_page_near_ram_top(ram_top, &page_phys))
+        return TEST_SKIP;
+    return pk_blk_chain(dev, vr, VIRTIO_BLK_T_IN, page_phys + PAGE_SIZE - 512,
+                        512, VRING_PACKED_DESC_F_WRITE);
 }
 
 REGISTER_TEST_PACKED(P0066, VIRTIO_PCI_DEVICE_BLK,
