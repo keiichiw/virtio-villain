@@ -2,10 +2,10 @@
 /*
  * P0078: desc_spanning_memory_hole
  *
- * Packed twin of T0090. A data descriptor starts in a valid page but
- * claims a 256 MiB length that runs past the end of guest RAM into a
- * memory hole. The device must range check the buffer and not fault
- * when it reaches the unbacked region.
+ * Packed twin of T0090. A data descriptor starts in the page directly
+ * below the end of guest RAM and runs one page past it into a memory
+ * hole. The device must range check the buffer and not fault when it
+ * reaches the unbacked region.
  */
 #include "virtio/packed_util.h"
 
