@@ -22,8 +22,10 @@ static test_result_t test_iommu_probe_huge(struct virtio_dev *dev,
     /* in_len is the request header through endpoint plus reserved */
     size_t in_len = sizeof(req->head) + sizeof(req->endpoint)
                     + sizeof(req->reserved);
+    uint64_t ram_top = rig_parse_ram_top();
     uint64_t out_phys;
-    rig_alloc_page_high(&out_phys);
+    if (!ram_top || !rig_alloc_page_near_ram_top(ram_top, &out_phys))
+        return TEST_SKIP;
 
     vv_desc(vr, 0, req, (uint32_t)in_len, VRING_DESC_F_NEXT, 1);
     /* Output buffer with a comically large length */
