@@ -12,8 +12,10 @@
 static test_result_t test_watchdog_huge_len(struct virtio_dev *dev,
                                             struct vring *vr)
 {
+    uint64_t ram_top = rig_parse_ram_top();
     uint64_t buf_phys;
-    rig_alloc_page_high(&buf_phys);
+    if (!ram_top || !rig_alloc_page_near_ram_top(ram_top, &buf_phys))
+        return TEST_SKIP;
 
     vring_raw_set_desc(vr, 0, buf_phys, 1u << 30, VRING_DESC_F_WRITE, 0);
     return vv_submit_and_wait(dev, vr, 0);
