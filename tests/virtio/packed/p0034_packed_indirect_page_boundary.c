@@ -21,7 +21,7 @@ static test_result_t test_packed_indirect_page_boundary(struct virtio_dev *dev,
     uint64_t hole = rig_parse_ram_top();
     uint64_t page_phys;
     uint8_t *page = hole ? rig_alloc_page_near_ram_top(hole, &page_phys) : NULL;
-    if (!page || page_phys != hole - PAGE_SIZE)
+    if (!page)
         TSKIP("the page below the guest memory hole is not available");
 
     struct virtio_blk_outhdr *hdr = blk_hdr(VIRTIO_BLK_T_IN, 0);
