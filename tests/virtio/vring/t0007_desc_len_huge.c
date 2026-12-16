@@ -18,8 +18,10 @@ static test_result_t test_desc_len_huge(struct virtio_dev *dev,
 
     *status = 0xFF;
 
+    uint64_t ram_top = rig_parse_ram_top();
     uint64_t data_phys;
-    rig_alloc_page_high(&data_phys);
+    if (!ram_top || !rig_alloc_page_near_ram_top(ram_top, &data_phys))
+        return TEST_SKIP;
 
     /*
      * Descriptor chain:
