@@ -23,7 +23,7 @@ static test_result_t test_indirect_cross_page(struct virtio_dev *dev,
 
     uint64_t hole = rig_parse_ram_top();
     uint64_t page_phys;
-    uint8_t *page = hole ? rig_alloc_page_near_ram_top(hole, &page_phys) : NULL;
+    uint8_t *page = hole ? rig_alloc_highest_page(hole, &page_phys) : NULL;
     if (!page)
         TSKIP("no owned page below the guest memory hole");
 
