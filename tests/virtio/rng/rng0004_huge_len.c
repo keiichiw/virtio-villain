@@ -14,11 +14,10 @@
  * outside the guest's mapping or crash the VMM.
  *
  * This test uses rig_parse_ram_top() to locate the end of guest memory,
- * allocates a page whose base sits as close as possible below that
- * top, and programs a writable descriptor whose base is that page but
- * whose length crosses far past the end of guest RAM. Placing the base
- * near the top keeps the in-range prefix a "write then fault" device
- * fills small and away from the init image. Pass means the device
+ * allocates the page directly below it, and programs a writable
+ * descriptor whose base is that page but whose length crosses far past
+ * the end of guest RAM. A device may fill the part below the end, so
+ * the test skips unless it owns that page. Pass means the device
  * completed the
  * request, silently rejected it, or wedged the queue. Any of those
  * is acceptable. Triple faulting the guest or crashing the VMM is
