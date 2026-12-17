@@ -10,16 +10,18 @@ so the threat surface of the framework itself is small.
 ## Reporting Bugs in Target VMMs
 
 If a test in this repository triggers a crash, panic, or memory
-safety issue in a third party VMM (Cloud Hypervisor, crosvm, QEMU,
-Firecracker, ...), report it directly to that project's security
+safety issue in a third party VMM (Cloud Hypervisor, QEMU, OpenVMM,
+crosvm, Firecracker, ...), report it directly to that project's security
 contact, not here. Do not file public issues describing reproducers
 for unpatched VMM bugs.
 
 Most upstreams use:
 
 - Cloud Hypervisor: see SECURITY.md in the cloud-hypervisor repo.
+- OpenVMM: see SECURITY.md in the openvmm repo.
 - crosvm: see crosvm security policy.
-- QEMU: qemu-security@nongnu.org.
+- QEMU: file a confidential GitLab issue as described in the
+  [security process](https://www.qemu.org/contribute/security-process/).
 - Firecracker: see firecracker security policy.
 
 When you do file an upstream report, you may reference Virt Villain
