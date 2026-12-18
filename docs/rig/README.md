@@ -298,6 +298,8 @@ infrastructure failures, including timeouts and runs that executed nothing.
 The diagnostics directory contains `results.json`, console and stderr logs,
 control logs and a workspace for each execution.
 
+Policies whose tests attack the VMM set `fail_interrupted_test=True`. The test that started last then fails when the launcher exits, the deadline expires or the guest kernel panics before the summary record. This requires a transcript that begins with the expected contract and run ID. Interruptions and failures to stop the launcher or recover the host remain infrastructure failures.
+
 In `results.json`, `outer_vmm_backend` records `kvm` or `mshv` when Rig observes a VM or partition descriptor in the launcher process tree. It reports `unknown` when the backend cannot be identified. This field describes the host backend and not the provider tested inside the appliance. Tests skipped without launching have no backend field.
 
 ## External control
