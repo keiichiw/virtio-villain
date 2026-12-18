@@ -2,6 +2,7 @@
 """Suite dispatch and generated path protection."""
 
 import contextlib
+import inspect
 import io
 import os
 from pathlib import Path
@@ -67,6 +68,14 @@ class DispatchTests(unittest.TestCase):
         with patch.object(sys, "argv", ["/somewhere/run", "example"]):
             self.call("run", ["example"])
             self.assertEqual(sys.argv[0], "run example")
+
+
+class RepositorySuiteTests(unittest.TestCase):
+    def test_mode_handlers_accept_context_and_arguments(self):
+        for mode in suite.MODES:
+            for name, handler in suite.discover(mode).items():
+                with self.subTest(mode=mode, suite=name):
+                    inspect.signature(handler).bind(None, [])
 
 
 class CleanTests(unittest.TestCase):
