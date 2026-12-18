@@ -171,6 +171,26 @@ static void guest_state(void)
             wrmsr(HYPERCALL, PAGE_A | ENABLE);
         }
         CHECK(rdmsr(HYPERCALL) & (UINT64_C(0xfffffffffffff000) | ENABLE), PAGE_A | ENABLE, ==);
+    } else if (state->scenario == TLFS_HYPERCALL_LOCK) {
+        if (!(optional & TLFS_ACCESS_HYPERCALL_LOCK)) {
+            state->actual = optional;
+            state->expected = TLFS_ACCESS_HYPERCALL_LOCK;
+            state->status = FEATURE_MISSING;
+            goto done;
+        }
+        wrmsr(TLFS_HV_MSR_GUEST_OS_ID, OS_ID);
+        wrmsr(HYPERCALL, PAGE_A | ENABLE | LOCK);
+        CHECK(rdmsr(HYPERCALL) & LOCK, LOCK, ==);
+        /* The locked value must survive whether the write is ignored or faults. */
+        __asm__ volatile ("lea 1f(%%rip), %%rsi\n\t"
+                          "mov %%rsi, %0\n\t"
+                          "wrmsr\n"
+                          "1: movq $0, %0"
+                          : "=m"(state->gp_resume)
+                          : "c"(HYPERCALL), "a"((uint32_t)(PAGE_B | ENABLE)), "d"(0)
+                          : "rsi", "memory");
+        CHECK(rdmsr(HYPERCALL) & (UINT64_C(0xfffffffffffff000) | ENABLE | LOCK),
+              PAGE_A | ENABLE | LOCK, ==);
     } else {
         state->status = 0;
         goto done;
