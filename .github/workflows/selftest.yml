@@ -177,3 +177,15 @@ jobs:
       - name: Run gitlint on last commit
         if: github.event_name == 'push'
         run: gitlint --commits HEAD~1..HEAD
+  dco:
+    # dco-check crashes on pushes that create a tag or branch.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y python3-pip
+      - run: pip install dco-check==0.6.0
+      - run: dco-check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
