@@ -194,6 +194,28 @@ clean-tlfs:
 
 .PHONY: tlfs tlfs-kernel selftest-tlfs lint-tlfs clean-tlfs
 
+SELFTESTS += selftest-machine
+LINTS += lint-machine
+CLEANS += clean-machine
+HELP_LINES += "machine-kernel: Build the machine kernel with KERNEL_CONFIGS and KERNEL_ARGS"
+HELP_LINES += "selftest-machine: Run machine host tests"
+HELP_LINES += "lint-machine: Lint machine Python"
+HELP_LINES += "clean-machine: Remove generated machine outputs"
+
+machine-kernel:
+	+$(Q)$(PYTHON) -m machine.build kernel
+
+selftest-machine:
+	$(Q)$(PYTHON) -m unittest discover -s selftest/machine -p 'test_*.py'
+
+lint-machine:
+	$(Q)flake8 lib/python/machine selftest/machine
+
+clean-machine:
+	$(Q)$(PYTHON) -m rig.clean "$(TARGET)/machine"
+
+.PHONY: machine-kernel selftest-machine lint-machine clean-machine
+
 all: virtio mshv tlfs
 selftest: $(SELFTESTS)
 lint: $(LINTS)
