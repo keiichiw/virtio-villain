@@ -35,6 +35,12 @@
     return TEST_SKIP; \
 } while (0)
 
+#define TINFRA(fmt, ...) do { \
+    printf(RIG_TAG "-infra %s:%d: " fmt "\n", __FILE__, __LINE__, ##__VA_ARGS__); \
+    fflush(stdout); \
+    return TEST_INFRA; \
+} while (0)
+
 typedef enum {
     TEST_PASS,
     TEST_FAIL,
