@@ -139,6 +139,13 @@ static void guest_state(void)
         CHECK(rdmsr(HYPERCALL) & ENABLE, ENABLE, ==);
         wrmsr(TLFS_HV_MSR_GUEST_OS_ID, 0);
         CHECK(rdmsr(HYPERCALL) & ENABLE, 0, ==);
+    } else if (state->scenario == TLFS_OS_ID_SHARED) {
+        if (state->vp == 0) {
+            wrmsr(TLFS_HV_MSR_GUEST_OS_ID, OS_ID);
+            CHECK(rdmsr(TLFS_HV_MSR_GUEST_OS_ID), OS_ID, ==);
+        } else {
+            CHECK(rdmsr(TLFS_HV_MSR_GUEST_OS_ID), OS_ID, ==);
+        }
     } else {
         state->status = 0;
         goto done;
