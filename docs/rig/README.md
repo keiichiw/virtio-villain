@@ -298,6 +298,8 @@ infrastructure failures, including timeouts and runs that executed nothing.
 The diagnostics directory contains `results.json`, console and stderr logs,
 control logs and a workspace for each execution.
 
+In `results.json`, `outer_vmm_backend` records `kvm` or `mshv` when Rig observes a VM or partition descriptor in the launcher process tree. It reports `unknown` when the backend cannot be identified. This field describes the host backend and not the provider tested inside the appliance. Tests skipped without launching have no backend field.
+
 ## External control
 
 Setting `requires_control=True` makes `--control` mandatory. The executable
