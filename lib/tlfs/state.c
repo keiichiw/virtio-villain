@@ -191,6 +191,8 @@ static void guest_state(void)
                           : "rsi", "memory");
         CHECK(rdmsr(HYPERCALL) & (UINT64_C(0xfffffffffffff000) | ENABLE | LOCK),
               PAGE_A | ENABLE | LOCK, ==);
+    } else if (state->scenario == TLFS_SYNIC_DEFAULT) {
+        CHECK(rdmsr(SCONTROL), 0, ==);
     } else {
         state->status = 0;
         goto done;
