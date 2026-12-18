@@ -10,7 +10,7 @@ Open an issue first for non trivial changes such as new device support, shared A
 
 ## Rig
 
-Rig holds shared mechanisms. Device protocols, fixtures, test policy and suite names stay in the suites. Each suite supplies its tag and record prefix. Keep the result protocol and report formats stable.
+[Rig](docs/rig/README.md) is the common library behind all suites. It provides shared guest libraries, host orchestration and kernel profiles. Device protocols, fixtures, test policy and suite names stay in the suites. Each suite supplies its tag and record prefix. Keep the result protocol and report formats stable.
 
 The base profile in `kernel/rig` holds appliance plumbing. Generic optional features belong in `kernel/rig/fragments`. Options selecting what a suite tests belong in the suite profile. Add abstractions for actual suite needs rather than hypothetical consumers.
 
