@@ -942,6 +942,52 @@ class HostShutdownTests(unittest.TestCase):
                     self.assertIn("kernel panic", run["error"])
 
 
+class InterruptedTestTests(unittest.TestCase):
+    def test_opted_in_policy_fails_only_a_started_test_of_this_run(self):
+        begin = "EX-BEGIN token example-v1\n"
+        start = begin + "EX-RUN token EX001\n"
+        verdict = start + "EX-RESULT token EX001 PASS\n"
+        cases = (
+            ("exit after start", start, "sys.exit(3)", False, True, 1),
+            ("exit without the policy", start, "sys.exit(3)", False, False, 2),
+            ("exit before start", begin, "sys.exit(3)", False, True, 2),
+            ("exit after the verdict", verdict, "sys.exit(0)", False, True, 1),
+            ("exit after the summary", verdict + "EX-SUMMARY token 1 0 0 0\n",
+             "sys.exit(0)", False, True, 2),
+            ("record of another run", start + "EX-RUN other EX002\n", "sys.exit(3)",
+             False, True, 2),
+            ("timeout after start", start, "signal.pause()", False, True, 1),
+            ("panic after start", start + "Kernel panic - not syncing: Fatal exception\n",
+             "signal.pause()", True, True, 1),
+        )
+        for name, transcript, ending, host, policy, expected in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as work:
+                root = Path(work)
+                image = root / "image"
+                image.write_bytes(b"image")
+                script = ("import signal, sys\n"
+                          f"print({transcript!r}.replace('token', sys.argv[1]), "
+                          f"end='', flush=True)\n{ending}\n")
+
+                class ExampleSuite(appliance.Appliance):
+                    def build_command(self, args, selected, token):
+                        return [sys.executable, "-u", "-c", script, token]
+
+                suite = ExampleSuite("example", "example-v1", root / "init", image,
+                                     host_shutdown=host, fail_interrupted_test=policy,
+                                     **IDENTITY)
+                args = appliance.parse_args(suite, [
+                    "--kernel", str(image), "--timeout", "1",
+                    "--output", str(root / "results")])
+                with contextlib.redirect_stdout(io.StringIO()):
+                    status = appliance.launch(suite, args, ["EX001"])
+                self.assertEqual(status, expected)
+                run = json.loads((root / "results/results.json").read_text())["runs"][0]
+                self.assertEqual(run["status"], expected)
+                self.assertIn("error", run)
+                self.assertEqual(run["tests"], {"EX001": "FAIL"} if expected == 1 else {})
+
+
 class ConsoleExecutionTests(unittest.TestCase):
     def test_live_output_precedes_exit_and_console_runs_serially(self):
         for host in (False, True):

@@ -46,6 +46,9 @@ class Appliance:
     consumer constructs the policy and supplies launch arguments. tag
     prefixes guest diagnostics and kernel command line options and
     protocol_prefix prefixes the verdict records, as in struct rig_appliance.
+    fail_interrupted_test reports the test that started last as FAIL when
+    the launcher exits, the deadline expires or the guest kernel panics
+    before the run completes. Suites whose tests attack the VMM use it.
     """
 
     name: str
@@ -56,6 +59,7 @@ class Appliance:
     protocol_prefix: str = ""
     requires_control: bool = False
     host_shutdown: bool = False
+    fail_interrupted_test: bool = False
     kernel: Optional[Path] = None
     kernel_build_hint: Optional[str] = None
     build_spec: Optional[BuildSpec] = None
@@ -281,6 +285,27 @@ def parse_results(text, selected, token, contract, prefix):
     return {"status": status, "summary": summary, "tests": verdicts}
 
 
+def started_test(text, token, contract, prefix):
+    """Return the test that started last in an incomplete transcript, or None.
+
+    The transcript must begin with the expected contract and run ID and end
+    before its summary. Any other record makes the transcript ambiguous.
+    """
+    records = [line.strip().split() for line in text.splitlines()
+               if line.startswith(prefix + "-")]
+    if not records or records[0] != [prefix + "-BEGIN", token, contract]:
+        return None
+    name = None
+    for fields in records[1:]:
+        if len(fields) < 2 or fields[1] != token:
+            return None
+        if fields[0] == prefix + "-RUN" and len(fields) == 3:
+            name = fields[2]
+        elif not (fields[0] == prefix + "-RESULT" and len(fields) == 4 and fields[2] == name):
+            return None
+    return name
+
+
 def control(command, action, token, timeout, log):
     args = [command, action, "--run-id", token]
     if action == "arm":
@@ -462,6 +487,8 @@ def launch(appliance, args, selected, descriptions=None, *, skip_reasons=None):
             control_ready = control_command is None
             proc = None
             followers = []
+            log_path = None
+            started = None
             try:
                 workspace.mkdir(parents=True, exist_ok=False)
                 run_args = argparse.Namespace(**vars(args))
@@ -510,6 +537,11 @@ def launch(appliance, args, selected, descriptions=None, *, skip_reasons=None):
                 outcome["status"] = 2
                 if isinstance(error, KeyboardInterrupt):
                     outcome["interrupted"] = True
+                elif (appliance.fail_interrupted_test and log_path is not None
+                      and log_path.is_file()
+                      and log_path.stat().st_size <= 16 * 1024 * 1024):
+                    started = started_test(log_path.read_text(errors="replace"), run_id,
+                                           appliance.contract, appliance.protocol_prefix)
             finally:
                 if proc is not None:
                     try:
@@ -540,6 +572,8 @@ def launch(appliance, args, selected, descriptions=None, *, skip_reasons=None):
                     "interrupted", "termination_error", "console_error",
                     "recovery_error", "disarm_error")):
                 stopped.set()
+            elif started == test:
+                outcome.update(status=1, tests={test: "FAIL"})
             return outcome
 
         if jobs == 1:
