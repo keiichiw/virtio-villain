@@ -239,9 +239,32 @@ static void guest_state(void)
         }
         CHECK(rdmsr(STIMER0) & ENABLE, periodic ? ENABLE : 0, ==);
         wrmsr(COUNT0, 0);
-    } else {
-        state->status = 0;
-        goto done;
+    } else if (state->scenario == TLFS_REFERENCE_TSC) {
+        struct reference_page *page = (void *)(uintptr_t)PAGE_A;
+        wrmsr(TSC_PAGE, PAGE_A | ENABLE);
+        unsigned stable = 0;
+        for (unsigned i = 0; i < 256; ++i) {
+            uint64_t before = rdmsr(CLOCK);
+            uint32_t sequence = page->sequence;
+            if (!sequence) {
+                state->status = CLOCK_UNAVAILABLE;
+                goto done;
+            }
+            uint64_t scale = page->scale;
+            int64_t offset = page->offset;
+            uint32_t lo, hi;
+            __asm__ volatile ("lfence; rdtsc; lfence" : "=a"(lo), "=d"(hi) :: "memory");
+            uint64_t tsc = ((uint64_t)hi << 32) | lo;
+            uint64_t after = rdmsr(CLOCK);
+            if (sequence != page->sequence)
+                continue;
+            uint64_t reference = (uint64_t)(((__uint128_t)tsc * scale) >> 64) + offset;
+            CHECK(reference, before, >=);
+            CHECK(reference, after, <=);
+            stable = 1;
+            break;
+        }
+        CHECK(stable, 1, ==);
     }
     state->status = COMPLETE;
 done:
