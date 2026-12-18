@@ -13,17 +13,17 @@ from .boot import ESP_COMPONENTS
 
 PACKAGE_URL = "https://packages.microsoft.com/azurelinux/3.0/prod/"
 PACKAGES = {
-    "base/x86_64/Packages/s/shim-15.8-6.azl3.x86_64.rpm":
-        "192f18a34eb5be85d6cbba278824e2fbaf7e3af8df3d40c56a24df7256eb5205",
-    "base/x86_64/Packages/g/grub2-efi-binary-2.06-27.azl3.x86_64.rpm":
-        "c47d6e5becf63971609dd198035f8bc30fac9271d3a0367d01380b466601303d",
+    "base/x86_64/Packages/s/shim-16.1-2.azl3.x86_64.rpm":
+        "51721cfc553def546ec48ea24526da493f199accc105e7d84d27d8bd41c2c775",
+    "base/x86_64/Packages/g/grub2-efi-binary-2.06-28.azl3.x86_64.rpm":
+        "6bcc1bb2ea0a12c1d095935159242ca353fe9f9ce3a087056d9b02d7ce16d731",
     "base/x86_64/Packages/h/hvloader-1.0.1-5.azl3.x86_64.rpm":
         "5363ff63b0774db99fa8ddf1a5ab4f5387fbe628e6f23a8ba713d104748e7400",
-    "ms-non-oss/x86_64/Packages/m/mshv-26100.9444.2609032029.1-1.azl3.x86_64.rpm":
-        "95a95671546fc29488ffd8b61c00d9869928ceca25005f5c1ca3beaaf83d9385",
+    "ms-non-oss/x86_64/Packages/m/mshv-26100.10068.2611102249.2-1.azl3.x86_64.rpm":
+        "26361fba0553ef7cb22632484f637ce41b76ca17d7f689cd2836b420a9b08492",
     "ms-non-oss/x86_64/Packages/m/"
-    "mshv-bootloader-lx-26100.9444.2609032029.1-1.azl3.x86_64.rpm":
-        "cf75cc2633df5d35484ea75aacea7d308a1b18f4064c0e159d99e0e20c48df63",
+    "mshv-bootloader-lx-26100.10068.2611102249.2-1.azl3.x86_64.rpm":
+        "b61931455f47fe37ecc37be76c789cca2c7a456b148dca6ab760c16c885dba9e",
 }
 FILES = (
     *ESP_COMPONENTS.values(),
