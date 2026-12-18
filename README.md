@@ -11,6 +11,7 @@ The Virtio suite has found bugs in Cloud Hypervisor, QEMU and OpenVMM. They are 
 | [Virtio](docs/virtio/README.md) | Virtio devices, virtqueues and the PCI and MMIO transports | Cloud Hypervisor, QEMU and OpenVMM |
 | [MSHV](docs/mshv/README.md) | The Linux MSHV interface for partitions and virtual processors under nested Hyper-V | Cloud Hypervisor and OpenVMM |
 | [TLFS](docs/tlfs/README.md) | Hypervisor interfaces from the Hyper-V TLFS, provided by KVM or by Hyper-V itself | Cloud Hypervisor and OpenVMM |
+| [Machine](docs/machine/README.md) | ACPI tables, PCI Express configuration space, ECAM and BARs of the emulated platform | Cloud Hypervisor, OpenVMM and QEMU |
 
 ## Quick start
 
@@ -36,7 +37,7 @@ Each tool takes the suite name as its first argument and works from any director
 
 ## Building
 
-`make` builds all suites and `make virtio`, `make mshv` or `make tlfs` builds one. Each suite builds into its own directory under `target`. Set `CC=musl-gcc` to build with musl. `make help` lists all targets, including the fuzzing and performance guests and the guest kernels.
+`make` builds all suites and `make virtio`, `make mshv`, `make tlfs` or `make machine` builds one. Each suite builds into its own directory under `target`. Set `CC=musl-gcc` to build with musl. `make help` lists all targets, including the fuzzing and performance guests and the guest kernels.
 
 ## Reporting VMM bugs
 

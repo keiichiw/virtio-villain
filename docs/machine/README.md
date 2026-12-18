@@ -1,0 +1,54 @@
+# Machine
+
+The Machine suite tests the platform that a VMM emulates around its devices. It checks ACPI tables, PCI Express configuration space, ECAM and BAR decoding against ACPI 6.6, the PCI Express Base Specification 6.4 and the PCI Firmware Specification 3.3. It boots x86_64 guests on Cloud Hypervisor, OpenVMM and QEMU with KVM.
+
+```sh
+make machine
+make machine-kernel
+./run machine --vmm /path/to/cloud-hypervisor
+./run machine --vmm /path/to/openvmm
+./run machine --vmm /usr/bin/qemu-system-x86_64
+```
+
+The runner identifies the VMM from the executable name. Without `--vmm` it uses `cloud-hypervisor` from `PATH`. Each test boots a fresh VM through direct kernel boot.
+
+## Kernel
+
+`make machine-kernel` builds the profile in `kernel/machine`. `KERNEL_CONFIGS` adds config files and `KERNEL_ARGS` passes options to the [Rig kernel builder](../rig/kernel.md).
+
+Use `--kernel` to select another x86_64 `bzImage`. It must meet these requirements.
+
+- ACPI and PCI Express support with ECAM.
+- `/dev/mem` with `CONFIG_STRICT_DEVMEM` disabled. Tests read tables and program BARs through it.
+- `CONFIG_SERIAL_8250_PNP=y` for Cloud Hypervisor. Its hardware reduced ACPI platform provides the UART interrupt only through ACPI.
+- No virtio or NVMe drivers, so the test functions stay unbound.
+
+## VMM topologies
+
+The runner adds PCI functions with MSI-X tables to each VM, so that BAR tests have functions to program. Disks are memory backed or small temporary files and need no images.
+
+| VMM | Functions |
+| --- | --- |
+| Cloud Hypervisor | virtio-rng on segment 0, a virtio-blk disk on segment 1 and pvpanic |
+| OpenVMM | virtio-blk, virtio-rng and NVMe behind three PCIe root ports |
+| QEMU | Q35 with virtio-blk on the root complex and virtio-rng and NVMe behind two PCIe root ports |
+
+## Running tests
+
+| Prefix | Category | Sources |
+| --- | --- | --- |
+| ACPI | ACPI tables | [tests/machine/acpi](../../tests/machine/acpi) |
+| PCIE | PCI Express configuration space, ECAM and BARs | [tests/machine/pci](../../tests/machine/pci) |
+
+Use `./run machine --list` for all IDs and their specification references. Omitting IDs runs all tests. `-j N` runs N VMs in parallel and `-c` shows the console of one VM at a time.
+
+BAR tests use driverless functions with an MSI-X table in a memory BAR. The guest writes the Message Data of table entry 0 through `/dev/mem` and reads it back to find where a BAR decodes. This needs no device protocol. A test reports SKIP when the VM offers no such function.
+
+A test fails when the VMM exits, the guest kernel panics or the deadline expires before the test reports its verdict. Reports and console logs are kept under `target/machine/appliance/results/TIMESTAMP-ID/` unless `--output` selects another new directory.
+
+## Host checks
+
+```sh
+make selftest-machine
+make lint-machine
+```

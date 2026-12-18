@@ -56,3 +56,9 @@ Shared fixtures and ABI definitions live in `lib/mshv` and `include/mshv`. Share
 Put tests that use the same assertions and guest probes on both providers in `tests/tlfs/common`. Put tests that require a specific provider interface in `tests/tlfs/<provider>`. The build and catalog include the common directory and the selected provider directory.
 
 Use the next free TL ID across all directories. Record the specification version and section in `REGISTER_TLFS_TEST(...)` and explain the requirement in the header comment. Build with `make tlfs` and select the provider with `./run tlfs --provider <provider> <TEST_ID>`.
+
+## Machine
+
+Put ACPI table tests in `tests/machine/acpi` with the ACPI prefix and PCI Express tests in `tests/machine/pci` with the PCIE prefix. Use the next free ID of the prefix. Record a specification from `include/machine/spec.h` and the section in `REGISTER_MACHINE_TEST(...)` and explain the requirement in the header comment. Report each violation with `MACHINE_REPORT` so that a failure lists every offending table or function. Use `TINFRA` when the guest cannot prepare the check.
+
+Shared ACPI and PCI helpers live in `lib/machine` and `include/machine`. Tests that need a device protocol such as virtqueues or NVMe commands belong in their own suite. Build with `make machine` and run with `./run machine --vmm <vmm> <TEST_ID>`.
