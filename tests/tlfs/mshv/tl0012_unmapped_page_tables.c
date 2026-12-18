@@ -47,6 +47,6 @@ static test_result_t unmapped_page_tables(struct mshv_fixture *f)
     return result;
 }
 
-REGISTER_TLFS_TEST_XFAIL(TL0012, unmapped_page_tables,
+REGISTER_TLFS_TEST(TL0012, unmapped_page_tables,
                    "Unmapped page table GPA fault reporting",
                    TLFS_SPEC_V6_0B, "9.4");

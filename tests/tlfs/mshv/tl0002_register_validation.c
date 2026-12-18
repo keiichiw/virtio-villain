@@ -46,6 +46,6 @@ static test_result_t register_validation(struct mshv_fixture *f)
     return TEST_PASS;
 }
 
-REGISTER_TLFS_TEST_XFAIL(TL0002, register_validation,
+REGISTER_TLFS_TEST(TL0002, register_validation,
                    "Read only and fixed register bit restrictions",
                    TLFS_SPEC_V6_0B, "7.10.1");

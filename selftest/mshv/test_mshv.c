@@ -1092,6 +1092,7 @@ int main(void)
     int unwind_limits = 0;
     for (const struct rig_test_entry *test = __start_tlfs_registry;
          test < __stop_tlfs_registry; ++test) {
+        assert(!test->expected_failure);
         assert(execute(test) == TEST_PASS);
         for (unsigned i = 0; i < sizeof(tlfs) / sizeof(tlfs[0]); ++i) {
             if (!strcmp(test->name, tlfs_names[i])) {

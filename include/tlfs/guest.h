@@ -26,9 +26,6 @@ void tlfs_install_payload(void *dest, enum tlfs_instruction instruction);
 #define REGISTER_TLFS_TEST(id, fn, description, edition, section) \
     RIG_REGISTER_TEST_SPEC(tlfs_registry, id, fn, description, edition, section)
 
-#define REGISTER_TLFS_TEST_XFAIL(id, fn, description, edition, section) \
-    RIG_REGISTER_TEST_SPEC_XFAIL(tlfs_registry, id, fn, description, edition, section)
-
 extern const struct rig_test_entry __start_tlfs_registry[];
 extern const struct rig_test_entry __stop_tlfs_registry[];
 

@@ -39,6 +39,6 @@ static test_result_t segment_reserved_bits(struct mshv_fixture *f)
     return TEST_PASS;
 }
 
-REGISTER_TLFS_TEST_XFAIL(TL0015, segment_reserved_bits,
+REGISTER_TLFS_TEST(TL0015, segment_reserved_bits,
                    "Reserved segment attribute bit restrictions",
                    TLFS_SPEC_V6_0B, "7.10.1");

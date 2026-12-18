@@ -211,6 +211,6 @@ static test_result_t rflags_execution(struct mshv_fixture *f)
     return result;
 }
 
-REGISTER_TLFS_TEST_XFAIL(TL0019, rflags_execution,
+REGISTER_TLFS_TEST(TL0019, rflags_execution,
                    "RFLAGS validation before child VP execution",
                    TLFS_SPEC_V6_0B, "7.10.1");
