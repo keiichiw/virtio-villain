@@ -18,6 +18,18 @@ from tlfs.suite import ROOT, build, tests
 
 
 class CatalogTests(unittest.TestCase):
+    def test_help_lists_provider_with_options_for_the_selected_provider(self):
+        for options, firmware in (([], False), (["--provider", "mshv"], True)):
+            with self.subTest(options=options), redirect_stdout(StringIO()) as console:
+                with self.assertRaises(SystemExit) as result:
+                    suite.run(SimpleNamespace(root=ROOT), [*options, "--help"])
+                self.assertEqual(result.exception.code, 0)
+                usage, arguments = console.getvalue().split("options:", 1)
+                self.assertIn("[--provider {kvm,mshv}]", usage)
+                self.assertIn("--provider {kvm,mshv}", arguments)
+                self.assertIn("default: kvm", arguments)
+                self.assertEqual("--firmware" in arguments, firmware)
+
     def test_kvm_provider_launches_an_appliance_with_nested_virtualization(self):
         spec = build(ROOT, "kvm")
         output = spec.context()

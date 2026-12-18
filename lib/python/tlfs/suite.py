@@ -20,6 +20,11 @@ CONTRACT = "tlfs-guest-v1"
 PROVIDERS = ("kvm", "mshv")
 
 
+def add_provider_argument(parser):
+    parser.add_argument("--provider", choices=PROVIDERS, default="kvm",
+                        help="TLFS provider under test (default: %(default)s)")
+
+
 def kvm_kernel(context):
     variables = context.variables
     arguments = [
@@ -59,6 +64,10 @@ def build(root, provider):
 
 
 class Catalog:
+    def add_arguments(self, parser):
+        add_provider_argument(parser)
+        super().add_arguments(parser)
+
     def source_catalog(self, sources):
         return source_catalog(sources, "REGISTER_TLFS_TEST", metadata=True,
                               definitions=[ROOT / "include/tlfs/spec.h"])
@@ -87,6 +96,7 @@ class Kvm(Catalog, Appliance):
     provider = "kvm"
 
     def add_arguments(self, parser):
+        super().add_arguments(parser)
         parser.add_argument("--vmm", default="cloud-hypervisor",
                             help="Cloud Hypervisor or OpenVMM executable")
 
@@ -126,15 +136,13 @@ class Mshv(Catalog, MshvSuite):
 
 def run(context, argv):
     """Run TLFS tests on KVM or MSHV."""
-    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    parser.add_argument("--provider", choices=PROVIDERS, default="kvm")
+    parser = argparse.ArgumentParser(prog="run tlfs", add_help=False, allow_abbrev=False)
+    add_provider_argument(parser)
     options, extra = parser.parse_known_args(argv)
     spec = build(context.root, options.provider)
     mshv = options.provider == "mshv"
     appliance = Mshv if mshv else Kvm
     out = spec.context()
-    if "-h" in extra or "--help" in extra:
-        print("Select --provider {kvm,mshv} (default: kvm).")
     hint = ("Build it with make mshv-kernel MSHV_SOURCE=PATH." if mshv
             else "Build it with make tlfs-kernel.")
     policy = appliance(
@@ -142,4 +150,4 @@ def run(context, argv):
         contract=CONTRACT, binary=out.binary, initramfs=out.initramfs, build_spec=spec,
         tag="mshv" if mshv else TAG, protocol_prefix=PROTOCOL_PREFIX, host_shutdown=True,
         kernel_build_hint=hint)
-    return main(policy, extra)
+    return main(policy, [f"--provider={options.provider}", *extra])
