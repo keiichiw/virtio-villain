@@ -131,7 +131,19 @@ static void guest_state(void)
         goto done;
     }
 
-    state->status = 0;
+    if (state->scenario == TLFS_HYPERCALL_LIFECYCLE) {
+        wrmsr(HYPERCALL, PAGE_A | ENABLE);
+        CHECK(rdmsr(HYPERCALL) & ENABLE, 0, ==);
+        wrmsr(TLFS_HV_MSR_GUEST_OS_ID, OS_ID);
+        wrmsr(HYPERCALL, PAGE_A | ENABLE);
+        CHECK(rdmsr(HYPERCALL) & ENABLE, ENABLE, ==);
+        wrmsr(TLFS_HV_MSR_GUEST_OS_ID, 0);
+        CHECK(rdmsr(HYPERCALL) & ENABLE, 0, ==);
+    } else {
+        state->status = 0;
+        goto done;
+    }
+    state->status = COMPLETE;
 done:
     __asm__ volatile ("outb %%al, %0; hlt" :: "i"(TLFS_EXIT_PORT) : "memory");
 }
