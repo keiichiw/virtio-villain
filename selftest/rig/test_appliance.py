@@ -29,8 +29,8 @@ IDENTITY = {"tag": "ex", "protocol_prefix": "EX"}
 
 def output(verdict="PASS"):
     counts = {"PASS": "1 0 0 0", "FAIL": "0 1 0 0", "SKIP": "0 0 1 1",
-              "XFAIL": "0 0 0 0 1 0", "XPASS": "0 0 0 0 0 1"}
-    code = {"PASS": 0, "FAIL": 1, "SKIP": 2, "XFAIL": 0, "XPASS": 1}[verdict]
+              "XFAIL": "0 0 0 0 1 0", "XPASS": "0 0 0 0 0 1", "INFRA": "0 0 0 1"}
+    code = {"PASS": 0, "FAIL": 1, "SKIP": 2, "XFAIL": 0, "XPASS": 1, "INFRA": 2}[verdict]
     return ("EX-BEGIN token example-v1\nEX-RUN token EX001\n"
             f"EX-RESULT token EX001 {verdict}\n"
             f"EX-SUMMARY token {counts[verdict]}\nEX-END token {code}\n")
@@ -81,7 +81,7 @@ class ResultTests(unittest.TestCase):
 
     def test_pass_fail_and_unsupported(self):
         for verdict, status in (("PASS", 0), ("FAIL", 1), ("SKIP", 2),
-                                ("XFAIL", 0), ("XPASS", 1)):
+                                ("XFAIL", 0), ("XPASS", 1), ("INFRA", 2)):
             with self.subTest(verdict=verdict):
                 self.assertEqual(parse(output(verdict))["status"], status)
 
@@ -107,6 +107,8 @@ class ResultTests(unittest.TestCase):
             output("XFAIL").replace("0 0 0 0 1 0", "0 0 0 0"),
             output("XPASS").replace("0 0 0 0 0 1", "0 0 0 0"),
             output("XPASS").replace("EX-END token 1", "EX-END token 0"),
+            output("INFRA").replace("0 0 0 1", "0 0 0 0").replace(
+                "EX-END token 2", "EX-END token 0"),
         ]
         for text in broken:
             with self.subTest(text=text), self.assertRaises(RuntimeError):

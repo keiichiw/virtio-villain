@@ -42,7 +42,8 @@ typedef enum {
     TEST_WEDGED,
     TEST_REJECT,
     TEST_XFAIL,
-    TEST_XPASS
+    TEST_XPASS,
+    TEST_INFRA
 } test_result_t;
 
 static inline const char *rig_result_name(test_result_t result)
@@ -55,6 +56,7 @@ static inline const char *rig_result_name(test_result_t result)
     case TEST_REJECT: return "REJECT";
     case TEST_XFAIL:  return "XFAIL";
     case TEST_XPASS:  return "XPASS";
+    case TEST_INFRA:  return "INFRA";
     }
     return "????";
 }

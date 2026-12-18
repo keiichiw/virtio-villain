@@ -241,7 +241,8 @@ def parse_results(text, selected, token, contract, prefix):
             running = name
         elif kind == prefix + "-RESULT" and len(fields) == 4 and summary is None:
             name, verdict = fields[2:]
-            if name != running or verdict not in ("PASS", "FAIL", "SKIP", "XFAIL", "XPASS"):
+            if name != running or verdict not in (
+                    "PASS", "FAIL", "SKIP", "XFAIL", "XPASS", "INFRA"):
                 raise RuntimeError(f"Unexpected test result: {fields}")
             verdicts[name] = verdict
             running = None
@@ -264,6 +265,8 @@ def parse_results(text, selected, token, contract, prefix):
     for verdict in ("PASS", "FAIL", "SKIP", "XFAIL", "XPASS"):
         if summary.get(verdict.lower(), 0) != list(verdicts.values()).count(verdict):
             raise RuntimeError("Summary disagrees with individual test results")
+    if summary["infra"] < list(verdicts.values()).count("INFRA"):
+        raise RuntimeError("Summary omits infrastructure failures")
     if not summary["infra"] and set(verdicts) != set(selected):
         raise RuntimeError("Selected tests were not all executed")
     if not any(summary.get(key, 0) for key in ("pass", "fail", "infra", "xfail", "xpass")):

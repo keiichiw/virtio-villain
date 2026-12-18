@@ -124,13 +124,15 @@ int rig_run_tests(const struct rig_appliance *suite, const char *selection,
             ++xfailed;
         } else if (result == TEST_XPASS) {
             ++xpassed;
+        } else if (result == TEST_INFRA) {
+            ++infra;
         } else {
             verdict = "FAIL";
             ++failed;
         }
         printf("%s-RESULT %s %s %s\n", prefix, run_id, tests[i]->name, verdict);
     }
-    if (!passed && !failed && !xfailed && !xpassed) {
+    if (!passed && !failed && !xfailed && !xpassed && !infra) {
         printf("%s-infra no assertions executed\n", tag);
         infra = 1;
     }
