@@ -165,6 +165,12 @@ static void guest_state(void)
         state->status = CLOCK_WRITE;
         wrmsr(CLOCK, value);
         CHECK(0, 1, ==);
+    } else if (state->scenario == TLFS_HYPERCALL_SHARED) {
+        if (state->vp == 0) {
+            wrmsr(TLFS_HV_MSR_GUEST_OS_ID, OS_ID);
+            wrmsr(HYPERCALL, PAGE_A | ENABLE);
+        }
+        CHECK(rdmsr(HYPERCALL) & (UINT64_C(0xfffffffffffff000) | ENABLE), PAGE_A | ENABLE, ==);
     } else {
         state->status = 0;
         goto done;
