@@ -160,6 +160,11 @@ static void guest_state(void)
     } else if (state->scenario == TLFS_TIMER_DEFAULT) {
         for (unsigned i = 0; i < 4; ++i)
             CHECK(rdmsr(STIMER0 + 2 * i), 0, ==);
+    } else if (state->scenario == TLFS_CLOCK_READ_ONLY) {
+        uint64_t value = rdmsr(CLOCK);
+        state->status = CLOCK_WRITE;
+        wrmsr(CLOCK, value);
+        CHECK(0, 1, ==);
     } else {
         state->status = 0;
         goto done;
