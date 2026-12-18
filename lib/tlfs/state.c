@@ -209,9 +209,9 @@ static void guest_state(void)
             wrmsr(COUNT0, UINT64_C(100000000));
             CHECK(rdmsr(STIMER0) & ENABLE, 0, ==);
         }
-    } else if (state->scenario == TLFS_TIMER_ONESHOT) {
+    } else if (state->scenario == TLFS_TIMER_ONESHOT || state->scenario == TLFS_TIMER_PERIODIC) {
         struct timer_message *message = (void *)(uintptr_t)(PAGE_A + 256);
-        const unsigned periodic = 0;
+        unsigned periodic = state->scenario == TLFS_TIMER_PERIODIC;
         /* Enable the local APIC but keep IF clear to observe messages in RAM. */
         *(volatile uint32_t *)(uintptr_t)(APIC_BASE + APIC_SPURIOUS) = 0x1ff;
         wrmsr(SIMP, PAGE_A | ENABLE);
