@@ -40,6 +40,25 @@ class CliTests(unittest.TestCase):
 
 
 class LaunchCommandTests(unittest.TestCase):
+    def test_host_backend_uses_vm_descriptors_from_the_launcher_tree(self):
+        with tempfile.TemporaryDirectory() as work:
+            proc = Path(work)
+            launcher = proc / "100"
+            child = proc / "101"
+            for task in (launcher, child):
+                (task / "fd").mkdir(parents=True)
+            (launcher / "task/102").mkdir(parents=True)
+            (launcher / "task/102/children").write_text("101 103")
+            (launcher / "fd/3").symlink_to("/dev/kvm")
+            self.assertIsNone(vmm.observe_host_backend(100, proc))
+            for descriptor, expected in (("anon_inode:kvm-vm", "kvm"),
+                                         ("anon_inode:[mshv_partition]", "mshv")):
+                with self.subTest(backend=expected):
+                    fd = child / "fd/4"
+                    fd.symlink_to(descriptor)
+                    self.assertEqual(vmm.observe_host_backend(100, proc), expected)
+                    fd.unlink()
+
     def test_portable_direct_boot_configuration_works_across_all_backends(self):
         config = vmm.LaunchConfig(
             cpus=2, memory="256M", kernel=Path("/kernel"),

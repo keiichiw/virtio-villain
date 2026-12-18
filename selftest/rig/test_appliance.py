@@ -234,11 +234,13 @@ class KernelSelectionTests(unittest.TestCase):
                     results = root / (name + "-results")
                     args = appliance.parse_args(suite, ["--output", str(results), *options])
                     self.assertEqual(args.kernel, selected)
-                    with contextlib.redirect_stdout(io.StringIO()):
+                    with patch.object(appliance, "observe_host_backend", return_value="mshv"), \
+                         contextlib.redirect_stdout(io.StringIO()):
                         self.assertEqual(appliance.launch(suite, args, ["EX001"]), 0)
                     report = json.loads((results / "results.json").read_text())
                     self.assertEqual(report["kernel"], str(selected))
                     self.assertEqual(report["kernel_sha256"], artifacts.sha256(selected))
+                    self.assertEqual(report["runs"][0]["outer_vmm_backend"], "mshv")
                     log = Path(report["runs"][0]["console"]).read_text()
                     self.assertIn("Kernel: " + str(selected), log)
                 if name == "default":
@@ -265,6 +267,7 @@ class KernelSelectionTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(appliance.launch(suite, args, ["EX001"]), 0)
             run = json.loads((root / "results/results.json").read_text())["runs"][0]
+            self.assertEqual(run["outer_vmm_backend"], "unknown")
             self.assertNotIn("EX-BOOT", Path(run["console"]).read_text())
             self.assertEqual(Path(run["stderr"]).read_text(), "EX-BOOT diagnostic\n")
 
@@ -1581,7 +1584,7 @@ class ControlTests(unittest.TestCase):
                 suite = ExampleSuite("example", "example-v1", root / "init", image, **IDENTITY)
                 args = appliance.parse_args(suite, [
                     "--kernel", str(image), "--initramfs", str(image), "--repeat", "2",
-                    "--output", str(root / "results")])
+                    "--timeout", "0.2", "--output", str(root / "results")])
                 boots = []
 
                 def popen(command, **kwargs):
@@ -1597,7 +1600,14 @@ class ControlTests(unittest.TestCase):
                     proc.wait.return_value = 1 if name == "EX001" and failure == "crash" else 0
                     if name == "EX001" and failure == "timeout":
                         proc.poll.return_value = None
-                        proc.wait.side_effect = [subprocess.TimeoutExpired(command, 0.01), 0, 0]
+
+                        def wait(timeout):
+                            if timeout < 1:
+                                time.sleep(timeout)
+                                raise subprocess.TimeoutExpired(command, timeout)
+                            return 0
+
+                        proc.wait.side_effect = wait
                     return proc
 
                 with patch.object(appliance.subprocess, "Popen", side_effect=popen), \
@@ -1638,7 +1648,7 @@ class ControlTests(unittest.TestCase):
                 suite = ExampleSuite("example", "example-v1", root / "init", image, **IDENTITY)
                 args = appliance.parse_args(suite, [
                     "--kernel", str(kernel), "--control", sys.executable,
-                    "--output", str(root / "results")])
+                    "--timeout", "0.2", "--output", str(root / "results")])
                 actions = []
 
                 def fake_control(command, action, token, timeout, log):

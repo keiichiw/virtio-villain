@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """VMM launch mechanics for direct kernel and UEFI firmware boot without device fixtures."""
 
+from contextlib import suppress
 from dataclasses import dataclass, replace
 import os
+from pathlib import Path
 import platform
 from typing import Optional, Sequence, Union
 
@@ -242,3 +244,32 @@ def detect(binary):
     if "openvmm" in base:
         return OpenVmm.name
     return None
+
+
+def observe_host_backend(pid: int, proc: Path = Path("/proc")) -> Optional[str]:
+    """Identify a Linux VM or partition descriptor held by the launcher tree."""
+    devices = {"kvm-vm": "kvm", "mshv_partition": "mshv"}
+    pending = [pid]
+    visited = set()
+    observed = set()
+    while pending:
+        pid = pending.pop()
+        if pid in visited:
+            continue
+        visited.add(pid)
+        task = proc / str(pid)
+        with suppress(FileNotFoundError, ProcessLookupError, PermissionError):
+            for fd in (task / "fd").iterdir():
+                with suppress(FileNotFoundError, ProcessLookupError, PermissionError):
+                    target = str(fd.readlink())
+                    if target.startswith("anon_inode:"):
+                        backend = devices.get(target.removeprefix("anon_inode:").strip("[]"))
+                        if backend is not None:
+                            observed.add(backend)
+        # A launcher can spawn the VMM from a thread other than its leader.
+        with suppress(FileNotFoundError, ProcessLookupError, PermissionError):
+            for thread in (task / "task").iterdir():
+                with suppress(FileNotFoundError, ProcessLookupError, PermissionError):
+                    children = (thread / "children").read_text().split()
+                    pending.extend(map(int, children))
+    return observed.pop() if len(observed) == 1 else None

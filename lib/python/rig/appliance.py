@@ -22,7 +22,7 @@ from rig.artifacts import sha256
 from rig.build import BuildSpec
 from rig.cli import canonicalize_tests
 from rig.console import FileFollower
-from rig.vmm import SmbiosIdentity
+from rig.vmm import SmbiosIdentity, observe_host_backend
 
 SMBIOS_FIELD_LIMIT = 32
 SMBIOS_SELECTION_LIMIT = 32
@@ -292,16 +292,21 @@ def control(command, action, token, timeout, log):
 
 def wait_for_appliance(proc, appliance, args, selected, run_id, log_path, outcome, stop=None,
                        followers=()):
-    if not appliance.host_shutdown and stop is None and not followers:
-        return proc.wait(timeout=args.timeout)
     deadline = time.monotonic() + args.timeout
     marker = f"{appliance.tag}-appliance-stop {run_id}"
     while True:
         if stop is not None and stop.is_set():
             raise KeyboardInterrupt
+        if outcome["outer_vmm_backend"] == "unknown":
+            backend = observe_host_backend(proc.pid)
+            if backend is not None:
+                outcome["outer_vmm_backend"] = backend
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise subprocess.TimeoutExpired(proc.args, args.timeout)
+        if (outcome["outer_vmm_backend"] != "unknown" and not appliance.host_shutdown
+                and stop is None and not followers):
+            return proc.wait(timeout=remaining)
         try:
             returncode = proc.wait(timeout=min(0.1, remaining))
         except subprocess.TimeoutExpired:
@@ -485,6 +490,7 @@ def launch(appliance, args, selected, descriptions=None, *, skip_reasons=None):
                         followers.append(FileFollower(error_path, sys.stderr))
                     proc = subprocess.Popen(command, stdout=console, stderr=errors,
                                             stdin=subprocess.DEVNULL, start_new_session=True)
+                    outcome["outer_vmm_backend"] = "unknown"
                     try:
                         returncode = wait_for_appliance(
                             proc, appliance, args, [test], run_id, log_path, outcome,
