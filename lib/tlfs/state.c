@@ -209,6 +209,36 @@ static void guest_state(void)
             wrmsr(COUNT0, UINT64_C(100000000));
             CHECK(rdmsr(STIMER0) & ENABLE, 0, ==);
         }
+    } else if (state->scenario == TLFS_TIMER_ONESHOT) {
+        struct timer_message *message = (void *)(uintptr_t)(PAGE_A + 256);
+        const unsigned periodic = 0;
+        /* Enable the local APIC but keep IF clear to observe messages in RAM. */
+        *(volatile uint32_t *)(uintptr_t)(APIC_BASE + APIC_SPURIOUS) = 0x1ff;
+        wrmsr(SIMP, PAGE_A | ENABLE);
+        wrmsr(SINT0 + 1, 0x40);
+        wrmsr(SCONTROL, ENABLE);
+        uint64_t start = rdmsr(CLOCK), interval = 100000;
+        wrmsr(COUNT0, periodic ? interval : start + interval);
+        wrmsr(STIMER0, TIMER_SINT | ENABLE | (periodic ? PERIODIC : 0));
+        uint64_t previous = start;
+        for (unsigned n = 0; n < 1 + periodic; ++n) {
+            for (unsigned i = 0; i < 1000000 && !message->type; ++i) {
+                if (rdmsr(CLOCK) - start >= 5000000)
+                    break;
+                __asm__ volatile ("pause" ::: "memory");
+            }
+            CHECK(message->type, TIMER_MESSAGE, ==);
+            CHECK(message->timer, 0, ==);
+            CHECK(message->expiration, previous, >);
+            if (!periodic)
+                CHECK(message->expiration, start + interval, ==);
+            CHECK(message->delivery, message->expiration, >=);
+            previous = message->expiration;
+            message->type = 0;
+            wrmsr(EOM, 0);
+        }
+        CHECK(rdmsr(STIMER0) & ENABLE, periodic ? ENABLE : 0, ==);
+        wrmsr(COUNT0, 0);
     } else {
         state->status = 0;
         goto done;
