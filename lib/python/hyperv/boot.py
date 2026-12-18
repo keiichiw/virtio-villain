@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Hyper-V loader components and GRUB chainload policy."""
+"""Prepared Hyper-V boot inputs and GRUB chainload policy."""
 
+from dataclasses import dataclass
+from rig.build import BuildContext
 from rig.formats import validate_pe
 
 ESP_COMPONENTS = {
@@ -13,6 +15,35 @@ ESP_COMPONENTS = {
     "Windows/System32/hvax64.exe": "Windows/System32/hvax64.exe",
     "Windows/System32/kdstub.dll": "Windows/System32/kdstub.dll",
 }
+
+
+@dataclass(frozen=True)
+class BootInputs:
+    context: BuildContext
+
+    @property
+    def kernel_image(self):
+        return self.context.kernel_image
+
+    def esp(self, override):
+        if override is not None:
+            return override.resolve()
+        path = self.context.target / "mshv-boot-inputs/esp"
+        if not path.is_dir():
+            raise RuntimeError(
+                f"No prepared boot components at {path}. "
+                "Run make mshv-esp with the matching TARGET or select --esp PATH.")
+        return path.resolve()
+
+    def openvmm_firmware(self, override):
+        if override is not None:
+            return override.resolve()
+        path = self.context.target / "openvmm-firmware/MSVM.fd"
+        if not path.is_file():
+            raise RuntimeError(
+                f"No prepared OpenVMM firmware at {path}. "
+                "Run make mshv-firmware with the matching TARGET or select --firmware PATH.")
+        return path.resolve()
 
 
 def files(esp):

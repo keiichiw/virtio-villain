@@ -78,7 +78,7 @@ def main():
         if args.kernel is None or args.initramfs is None:
             context = create_build(ROOT).context(args.build_dir)
             if args.kernel is None:
-                args.kernel = context.kernel_image
+                args.kernel = hyperv_boot.BootInputs(context).kernel_image
                 if args.kernel is None:
                     raise RuntimeError(
                         "No recorded kernel build result. Run make mshv-kernel "

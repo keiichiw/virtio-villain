@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import rig
+from hyperv.boot import BootInputs
 from rig import process
 from rig.appliance import Appliance, executable, smbios_identity, source_catalog
 from rig.vmm import CloudHypervisor, LaunchConfig, OpenVmm, detect
@@ -32,6 +33,12 @@ class MshvSuite(Appliance):
             test_sources(ROOT), "REGISTER_MSHV_TEST", metadata=True,
             definitions=[ROOT / "include/mshv/mshv.h"])
 
+    def boot_inputs(self, build_dir):
+        return BootInputs(create_build(self.build_spec.root).context(build_dir))
+
+    def default_kernel(self, build_dir):
+        return self.boot_inputs(build_dir).kernel_image
+
     def add_arguments(self, parser):
         parser.epilog = (
             "Use --vmm to select the Cloud Hypervisor or OpenVMM executable. "
@@ -47,32 +54,20 @@ class MshvSuite(Appliance):
                             "'openvmm', otherwise Cloud Hypervisor)")
         parser.add_argument("--firmware", type=Path,
                             help="Local UEFI firmware override (OpenVMM default: selected "
-                            "build output openvmm-firmware/MSVM.fd)")
+                            "MSHV build output openvmm-firmware/MSVM.fd)")
         parser.add_argument("--esp", type=Path,
-                            help="Local boot components (default: selected build output "
+                            help="Local boot components (default: selected MSHV build output "
                             "mshv-boot-inputs/esp, prepared with make mshv-esp)")
         parser.add_argument("--offline", action="store_true",
                             help="Use installed or cached firmware without network access")
 
     def preflight(self, args):
         context = self.build_spec.context(args.build_dir)
-        if args.esp is None:
-            args.esp = context.target / "mshv-boot-inputs/esp"
-            if not args.esp.is_dir():
-                raise RuntimeError(
-                    f"No prepared boot components at {args.esp}. "
-                    "Run make mshv-esp with the matching TARGET or select --esp PATH.")
-        args.esp = args.esp.resolve()
+        inputs = self.boot_inputs(args.build_dir)
+        args.esp = inputs.esp(args.esp)
         backend = vmm_backend(args.vmm, args.backend)
         if isinstance(backend, OpenVmm):
-            if args.firmware is None:
-                args.firmware = context.target / "openvmm-firmware/MSVM.fd"
-                if not args.firmware.is_file():
-                    raise RuntimeError(
-                        f"No prepared OpenVMM firmware at {args.firmware}. "
-                        "Run make mshv-firmware with the matching TARGET "
-                        "or select --firmware PATH.")
-            args.firmware = args.firmware.resolve()
+            args.firmware = inputs.openvmm_firmware(args.firmware)
         else:
             args.firmware = resolve_firmware(args.firmware, offline=args.offline)
         validate_boot_inputs(args.kernel, args.initramfs, args.esp, firmware=args.firmware)
