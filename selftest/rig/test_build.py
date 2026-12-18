@@ -152,10 +152,11 @@ class BuildTests(unittest.TestCase):
         self.make("kernel", "TARGET=custom")
         captured = []
 
-        def launch(suite, args, selected, catalog):
+        def launch(suite, args, selected, catalog, *, skip_reasons):
             captured.append(args)
             self.assertEqual(selected, ["EX001"])
             self.assertEqual(catalog, {"EX001": ("Example", "", "")})
+            self.assertEqual(skip_reasons, {})
             self.assertTrue(args.binary.is_file())
             self.assertTrue(args.initramfs.is_file())
             return 0

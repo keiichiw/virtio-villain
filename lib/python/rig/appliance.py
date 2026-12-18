@@ -75,6 +75,10 @@ class Appliance:
         """Return descriptions or description, version and section tuples."""
         return catalog(binary, metadata=True)
 
+    def unsupported_tests(self):
+        """Return known unavailable IDs mapped to (catalog entry, skip reason)."""
+        return {}
+
     def add_arguments(self, parser):
         """Register launch options without changing the shared CLI."""
 
@@ -85,6 +89,9 @@ class Appliance:
         self.binary = context.binary
         self.initramfs = context.initramfs
         return context
+
+    def default_kernel(self, build_dir):
+        return self.build_spec.context(build_dir).kernel_image
 
     def preflight(self, args):
         """Raise an actionable error when host prerequisites are missing."""
@@ -333,8 +340,10 @@ def wait_for_appliance(proc, appliance, args, selected, run_id, log_path, outcom
             return returncode
 
 
-def launch(appliance, args, selected, descriptions=None):
-    if appliance.requires_control and not args.control:
+def launch(appliance, args, selected, descriptions=None, *, skip_reasons=None):
+    skip_reasons = skip_reasons or {}
+    runs_tests = any(test not in skip_reasons for test in selected)
+    if runs_tests and appliance.requires_control and not args.control:
         raise RuntimeError("This appliance requires external watchdog/recovery controls")
     token = uuid.uuid4().hex
     directory = (args.output or appliance.binary.parent / "results" /
@@ -342,10 +351,11 @@ def launch(appliance, args, selected, descriptions=None):
     directory.mkdir(parents=True, exist_ok=False)
     jobs = 1 if args.console else args.jobs
     report = {"suite": appliance.name, "contract": appliance.contract, "run_id": token,
-              "selected": selected, "jobs": jobs, "runs": [], "status": 2,
-              "kernel": str(args.kernel), "kernel_sha256": sha256(args.kernel),
-              "initramfs": str(args.initramfs), "initramfs_sha256": sha256(args.initramfs)}
-    control_command = executable(args.control) if args.control else None
+              "selected": selected, "jobs": jobs, "runs": [], "status": 2}
+    if runs_tests:
+        report.update(kernel=str(args.kernel), kernel_sha256=sha256(args.kernel),
+                      initramfs=str(args.initramfs), initramfs_sha256=sha256(args.initramfs))
+    control_command = executable(args.control) if runs_tests and args.control else None
     stopped = threading.Event()
     policy_lock = threading.Lock()
     output_lock = threading.Lock()
@@ -389,6 +399,9 @@ def launch(appliance, args, selected, descriptions=None):
                 print(reporting.format_test_line(
                     name, status, info, longest_desc, reporting.terminal_width(sys.stdout),
                     color), flush=True)
+            if "skip_reason" in outcome:
+                print(reporting.format_detail(f"{name}: {outcome['skip_reason']}", color),
+                      flush=True)
             if status in ("FAIL", "XPASS", "INFRA"):
                 for field in ("error", "termination_error", "console_error",
                               "recovery_error", "disarm_error"):
@@ -417,7 +430,8 @@ def launch(appliance, args, selected, descriptions=None):
             if outcome.get("interrupted"):
                 report["interrupted"] = True
             report["runs"] = [completed[key] for key in sorted(completed)]
-            report["status"] = max(run["status"] for run in report["runs"])
+            if runs_tests:
+                report["status"] = max(run["status"] for run in report["runs"])
         if report.get("interrupted"):
             report["status"] = 2
         (directory / "results.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -435,6 +449,10 @@ def launch(appliance, args, selected, descriptions=None):
                        "workspace": str(workspace), "tests": {}, "status": 2,
                        "description": description,
                        "spec_version": version, "spec_section": section}
+            if test in skip_reasons:
+                del outcome["workspace"]
+                outcome.update(status=0, tests={test: "SKIP"}, skip_reason=skip_reasons[test])
+                return outcome
             armed = False
             control_ready = control_command is None
             proc = None
@@ -543,6 +561,8 @@ def launch(appliance, args, selected, descriptions=None):
                     stopped.set()
     clear_progress()
     counts = Counter(status for _, status, _ in human_results)
+    if not runs_tests and not report.get("interrupted"):
+        print("No selected tests can run in this configuration.")
     if report.get("interrupted"):
         print("\nInterrupted.")
         if not counts["INFRA"]:
@@ -587,6 +607,10 @@ def parse_args(appliance, argv):
     list_option = "--list-tsv" if args.list_tsv else "--list"
     if args.list and args.build:
         parser.error(f"{list_option} cannot be combined with --build")
+    args.unsupported = appliance.unsupported_tests()
+    _, unknown = canonicalize_tests(args.tests, args.unsupported)
+    args.skip_only = bool(args.tests) and not unknown
+    executes = not args.list and not args.skip_only
     provided = {option.split("=", 1)[0] for option in argv}
     if appliance.build_spec is not None or args.build or args.build_dir is not None:
         if args.build and provided & {"--binary", "--initramfs"}:
@@ -596,23 +620,23 @@ def parse_args(appliance, argv):
             args.binary = context.binary
         if "--initramfs" not in provided:
             args.initramfs = context.initramfs
-        if "--kernel" not in provided and not args.list:
-            args.kernel = context.kernel_image or args.kernel
+        if executes and "--kernel" not in provided:
+            args.kernel = appliance.default_kernel(args.build_dir) or args.kernel
     if args.repeat < 1 or not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--repeat and --timeout must be positive and finite")
     if args.jobs < 1:
         parser.error("--jobs must be a positive integer")
     if args.list and args.tests:
         parser.error(f"{list_option} cannot be combined with test selection")
-    if not args.list:
+    if executes and appliance.requires_control and not args.control:
+        parser.error("execution requires --control for this appliance")
+    if executes:
         if not args.kernel:
             if appliance.build_spec is not None and appliance.build_spec.kernel is not None:
                 hint = appliance.kernel_build_hint or "Build the kernel."
                 parser.error(f"No recorded kernel build result. {hint} "
                              "Or select an existing image with --kernel PATH.")
             parser.error("execution requires --kernel when no default kernel is configured")
-        if appliance.requires_control and not args.control:
-            parser.error("execution requires --control for this appliance")
         for name in ("kernel", "initramfs"):
             path = getattr(args, name).resolve()
             if not (args.build and name == "initramfs") and (
@@ -631,8 +655,17 @@ def parse_args(appliance, argv):
 def run(appliance, argv):
     """Parse shared options, then list, build or launch the selected tests."""
     args = parse_args(appliance, argv)
+    unsupported = {name: info for name, (info, _) in args.unsupported.items()}
+
+    def include_unsupported(tests):
+        if {name.upper() for name in tests} & {name.upper() for name in unsupported}:
+            raise RuntimeError("Test catalog conflicts with unavailable test IDs")
+        if not unsupported:
+            return tests
+        return dict(sorted({**tests, **unsupported}.items()))
+
     if args.list:
-        tests = _catalog_info(appliance.list_tests(args.binary))
+        tests = include_unsupported(_catalog_info(appliance.list_tests(args.binary)))
         if args.list_tsv:
             for name, info in tests.items():
                 print("\t".join((name, *info)))
@@ -641,14 +674,16 @@ def run(appliance, argv):
                     tests, reporting.terminal_width(sys.stderr)):
                 print(line)
         return 0
-    if args.build:
+    if args.build and not args.skip_only:
         appliance.build_spec.context(args.build_dir).build(["initramfs"])
-    tests = catalog(args.binary, metadata=True)
+    tests = include_unsupported({} if args.skip_only else catalog(args.binary, metadata=True))
     args.tests, unknown = canonicalize_tests(args.tests, tests)
     if unknown or len(set(args.tests)) != len(args.tests):
         raise RuntimeError("Unknown or duplicate test selection; use --list")
-    appliance.preflight(args)
-    return launch(appliance, args, args.tests or list(tests), tests)
+    if not args.skip_only:
+        appliance.preflight(args)
+    return launch(appliance, args, args.tests or list(tests), tests,
+                  skip_reasons={name: reason for name, (_, reason) in args.unsupported.items()})
 
 
 def main(appliance, argv=None):
