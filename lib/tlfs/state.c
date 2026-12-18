@@ -146,6 +146,14 @@ static void guest_state(void)
         } else {
             CHECK(rdmsr(TLFS_HV_MSR_GUEST_OS_ID), OS_ID, ==);
         }
+    } else if (state->scenario == TLFS_CLOCK_PROGRESS) {
+        uint64_t first = rdmsr(CLOCK), current = first;
+        for (unsigned i = 0; i < 8192; ++i) {
+            uint64_t next = rdmsr(CLOCK);
+            CHECK(next, current, >=);
+            current = next;
+        }
+        CHECK(current, first, >);
     } else {
         state->status = 0;
         goto done;
