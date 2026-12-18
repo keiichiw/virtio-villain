@@ -1,6 +1,6 @@
 # Virt Villain
 
-Virt Villain combines the Virtio device tests, the MSHV suite and Rig in one repository. Rig provides shared guest libraries, host orchestration and kernel profiles.
+Virt Villain combines the Virtio, MSHV and TLFS test suites with Rig. Rig provides shared guest libraries, host orchestration and kernel profiles.
 
 ## Entry points
 
@@ -17,7 +17,7 @@ Use `--help` before a suite name to list available suites or after it for suite 
 
 ## Build
 
-`make` builds both suites with the system C compiler. `make virtio` and `make mshv` build one suite. Output is in `target/virtio` and `target/mshv`. Set `CC=musl-gcc` to use musl.
+`make` builds all suites with the system C compiler. Use `make virtio`, `make mshv` or `make tlfs` to build one suite. Each suite writes to its own directory under `target`. Set `CC=musl-gcc` to use musl.
 
 `make virtio-fuzz` and `make virtio-perf` build the additional Virtio guests. `make virtio-kernel` and `make mshv-kernel MSHV_SOURCE=/path/to/linux` build guest kernels. `make selftest`, `make lint` and `make clean` apply to all components. `make help` lists the component targets.
 
@@ -26,3 +26,4 @@ Use `--help` before a suite name to list available suites or after it for suite 
 - [Rig](docs/rig/README.md)
 - [Virtio](docs/virtio/README.md)
 - [MSHV](docs/mshv/README.md)
+- [TLFS](docs/tlfs/README.md)

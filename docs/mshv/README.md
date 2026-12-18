@@ -312,9 +312,8 @@ Use `./run mshv --list` for the padded test listing without building. Every test
 | --- | --- | --- |
 | ML | Partition lifecycle and related operations | [tests/ml](../../tests/mshv/ml) |
 | MR | Virtual processor registers and state | [tests/mr](../../tests/mshv/mr) |
-| TL | Hyper-V behavior specified by TLFS | [tests/tlfs](../../tests/mshv/tlfs) |
 
-TL tests check requirements from the [Hypervisor Top-Level Functional Specification 6.0b](https://github.com/MicrosoftDocs/Virtualization-Documentation/raw/live/tlfs/Hypervisor%20Top%20Level%20Functional%20Specification%20v6.0b.pdf) through MSHV. Each registration records the released specification version and numbered section, as the Virtio suite does. These appear in `./run mshv --list`, padded result columns and `results.json`. Console output includes the same reference before a test runs. Each source identifies the tested requirement and required features. A TL failure can indicate a mismatch in either the kernel interface or the Hyper-V implementation. ML and MR cover Linux UAPI behavior such as descriptor lifetime and ioctl argument validation.
+ML and MR cover Linux UAPI behavior such as descriptor lifetime and ioctl argument validation. To run TL0001 through TL0020, use `./run tlfs --provider mshv` with the same boot inputs. See the [TLFS suite](../tlfs/README.md).
 
 Omitting IDs runs all tests. Each test and repetition gets a fresh VM.
 The suite boots nested Hyper-V before Linux so that the test kernel can

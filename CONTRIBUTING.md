@@ -45,9 +45,14 @@ Use C11 with GNU extensions, which the default compiler mode accepts. Allocate m
 
 ### Adding a test
 
-1. Select the family in `tests/mshv`: `ml` for partition lifecycle, `mr` for virtual processor registers and state or `tlfs` for Hyper-V behavior. Use the next free numeric ID.
-2. Use an existing single C file with `REGISTER_MSHV_TEST(...)` or `REGISTER_MSHV_TEST_XFAIL(...)` at the bottom.
-3. TL tests record the specification version and numbered section in the registration and identify the requirement in the header comment.
-4. Build with `make mshv` and run with `./run mshv <TEST_ID>`.
+1. Select the family in `tests/mshv`: `ml` for partition lifecycle or `mr` for virtual processor registers and state. Use the next free numeric ID.
+2. Use an existing single C file with `REGISTER_MSHV_TEST(...)` at the bottom.
+3. Build with `make mshv` and run with `./run mshv <TEST_ID>`.
 
 Shared fixtures and ABI definitions live in `lib/mshv` and `include/mshv`. Shared build or execution mechanisms belong in Rig. Suite kernel options belong in `kernel/mshv`. Generic options come from `kernel/rig` and the chunks selected by `kernel/mshv/manifest.json`.
+
+## TLFS
+
+Put tests that use the same assertions and guest probes on both providers in `tests/tlfs/common`. Put tests that require a specific provider interface in `tests/tlfs/<provider>`. The build and catalog include the common directory and the selected provider directory.
+
+Use the next free TL ID across all directories. Record the specification version and section in `REGISTER_TLFS_TEST(...)` and explain the requirement in the header comment. Build with `make tlfs` and select the provider with `./run tlfs --provider <provider> <TEST_ID>`.
