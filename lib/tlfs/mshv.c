@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 
 #include "tlfs/mshv.h"
+#include "tlfs/state.h"
 
 int tlfs_preflight(void)
 {
@@ -81,4 +84,134 @@ test_result_t tlfs_probe(enum tlfs_instruction instruction, struct tlfs_register
     test_result_t unmap = mshv_release_page_tables(&fixture, &tables);
     test_result_t cleanup = mshv_cleanup(&fixture);
     return unmap == TEST_PASS && cleanup == TEST_PASS ? result : TEST_INFRA;
+}
+
+static test_result_t run_state_vp(int vp, unsigned index, bool start_ap, void *memory)
+{
+    const struct hv_register_assoc initial[] = {
+        {.name = MSHV_CR3, .value.reg64 = TLFS_STATE_BASE},
+        {.name = MSHV_CR4, .value.reg64 = 0x20},
+        {.name = MSHV_EFER, .value.reg64 = 0x500},
+        {.name = MSHV_CR0, .value.reg64 = 0x80010033},
+        {.name = MSHV_CS, .value.segment = {
+            .limit = UINT32_MAX, .selector = 8, .attributes = 0xa09b}},
+        {.name = MSHV_SS, .value.segment = {
+            .limit = UINT32_MAX, .selector = 16, .attributes = 0xc093}},
+        {.name = MSHV_DS, .value.segment = {
+            .limit = UINT32_MAX, .selector = 16, .attributes = 0xc093}},
+        {.name = MSHV_ES, .value.segment = {
+            .limit = UINT32_MAX, .selector = 16, .attributes = 0xc093}},
+        {.name = MSHV_LDTR, .value.segment = {.limit = 0xffff, .attributes = 0x82}},
+        {.name = MSHV_TR, .value.segment = {.limit = 0xffff, .selector = 24, .attributes = 0x8b}},
+        {.name = MSHV_GDTR, .value.table = {.limit = 23, .base = TLFS_STATE_GDT}},
+        {.name = MSHV_IDTR, .value.table = {.limit = 14 * 16 - 1, .base = TLFS_STATE_IDT}},
+        {.name = MSHV_RIP, .value.reg64 = TLFS_STATE_CODE},
+        {.name = MSHV_RSP, .value.reg64 = TLFS_STATE_STACK - 8},
+        {.name = MSHV_RFLAGS, .value.reg64 = 2},
+    };
+    if (mshv_set_registers(vp, index, initial, sizeof(initial) / sizeof(*initial)) != TEST_PASS)
+        return TEST_INFRA;
+    if (start_ap) {
+        /* A secondary VP with a local APIC starts suspended until SIPI. */
+        const struct hv_register_assoc runnable = {.name = MSHV_INTERNAL_ACTIVITY_STATE};
+        if (mshv_set_registers(vp, index, &runnable, 1) != TEST_PASS)
+            return TEST_INFRA;
+    }
+    struct mshv_run_vp run = {0};
+    if (mshv_expect_ioctl(vp, MSHV_RUN_VP, &run, "run TLFS state VP", 0) != TEST_PASS)
+        return TEST_INFRA;
+    struct hv_message message;
+    memcpy(&message, run.msg_buf, sizeof(message));
+    struct hv_x64_io_port_intercept_message io;
+    if (message.header.message_type != HVMSG_X64_IO_PORT_INTERCEPT ||
+        message.header.payload_size < sizeof(io) ||
+        message.header.payload_size > sizeof(message.payload))
+        TFAIL("missing state completion: VP%u Hyper-V message=0x%x payload=%u",
+              index, message.header.message_type, message.header.payload_size);
+    memcpy(&io, message.payload, sizeof(io));
+    if (io.header.intercept_access_type != HV_INTERCEPT_ACCESS_WRITE || (io.access_info & 0x1f) != 1)
+        TFAIL("unexpected TLFS state I/O intercept: port=0x%x", io.port_number);
+    return tlfs_finish_state(memory, io.port_number);
+}
+
+test_result_t tlfs_execute_state(enum tlfs_state_case scenario, uint32_t features, unsigned vps)
+{
+    struct mshv_fixture fixture;
+    int sibling = -1;
+    void *memory = MAP_FAILED;
+    int mapped = 0;
+    test_result_t result = TEST_INFRA;
+    mshv_init_context(&fixture);
+    uint64_t synthetic = MSHV_TLFS_BASIC_FEATURES;
+    if (features & TLFS_HV_ACCESS_HYPERCALL)
+        synthetic |= MSHV_HV_FEATURE_HYPERCALL_REGS;
+    if (features & TLFS_ACCESS_SYNIC)
+        synthetic |= MSHV_HV_FEATURE_SYNIC;
+    if (features & TLFS_ACCESS_CLOCK)
+        synthetic |= MSHV_HV_FEATURE_REFERENCE_COUNTER;
+    if (features & TLFS_ACCESS_TIMER)
+        synthetic |= MSHV_HV_FEATURE_SYNTHETIC_TIMERS;
+    if (features & TLFS_ACCESS_TSC_PAGE)
+        synthetic |= MSHV_HV_FEATURE_REFERENCE_TSC;
+    uint64_t flags = features & TLFS_ACCESS_SYNIC ?
+                     1U << MSHV_PT_BIT_LAPIC : MSHV_PARTITION_FLAGS_NONE;
+    if (mshv_create_configured(&fixture, flags, synthetic) != TEST_PASS)
+        goto out;
+    if (vps == 2) {
+        struct mshv_create_vp vp = {.vp_index = 1};
+        sibling = ioctl(fixture.partition, MSHV_CREATE_VP, &vp);
+        if (mshv_check_fd(sibling, "create state VP1") != TEST_PASS)
+            goto out;
+    }
+    memory = mmap(NULL, TLFS_STATE_SIZE, PROT_READ | PROT_WRITE,
+                  MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (memory == MAP_FAILED) {
+        perror("mmap MSHV state guest memory");
+        goto out;
+    }
+    if (tlfs_prepare_state(memory, scenario, features) != TEST_PASS)
+        goto out;
+    struct mshv_user_mem_region region = {
+        .size = TLFS_STATE_SIZE, .guest_pfn = TLFS_STATE_BASE / TLFS_STATE_PAGE,
+        .userspace_addr = (uintptr_t)memory,
+        .flags = (1U << MSHV_SET_MEM_BIT_WRITABLE) | (1U << MSHV_SET_MEM_BIT_EXECUTABLE),
+    };
+    if (mshv_expect_ioctl(fixture.partition, MSHV_SET_GUEST_MEMORY, &region,
+                          "map TLFS state guest RAM", 0) != TEST_PASS)
+        goto out;
+    mapped = 1;
+    for (unsigned port = TLFS_EXIT_PORT; port <= TLFS_STATE_GP_PORT; ++port) {
+        struct mshv_install_intercept intercept = {
+            .access_type_mask = HV_INTERCEPT_ACCESS_MASK_READ | HV_INTERCEPT_ACCESS_MASK_WRITE,
+            .intercept_type = HV_INTERCEPT_TYPE_X64_IO_PORT,
+            .intercept_parameter = port,
+        };
+        if (mshv_expect_ioctl(fixture.partition, MSHV_INSTALL_INTERCEPT, &intercept,
+                              "install TLFS state I/O intercept", 0) != TEST_PASS)
+            goto out;
+    }
+    struct tlfs_state *state = (void *)((uint8_t *)memory + TLFS_STATE_DATA - TLFS_STATE_BASE);
+    for (unsigned i = 0; i < vps; ++i) {
+        state->vp = i;
+        state->status = state->step = 0;
+        result = run_state_vp(i == 0 ? fixture.vp : sibling, i, i != 0 && flags != 0, memory);
+        if (result != TEST_PASS)
+            break;
+    }
+out:
+    if (mshv_close(&sibling, "cleanup state VP1") != TEST_PASS)
+        result = TEST_INFRA;
+    if (mapped) {
+        region.flags = 1U << MSHV_SET_MEM_BIT_UNMAP;
+        if (mshv_expect_ioctl(fixture.partition, MSHV_SET_GUEST_MEMORY, &region,
+                              "unmap TLFS state guest RAM", 0) != TEST_PASS)
+            result = TEST_INFRA;
+    }
+    if (mshv_cleanup(&fixture) != TEST_PASS)
+        result = TEST_INFRA;
+    if (memory != MAP_FAILED && munmap(memory, TLFS_STATE_SIZE) != 0) {
+        perror("munmap MSHV state guest memory");
+        result = TEST_INFRA;
+    }
+    return result;
 }

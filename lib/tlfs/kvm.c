@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "tlfs/kvm.h"
+#include "tlfs/state.h"
 
 #define KVM_DEVICE "/dev/kvm"
 #define GUEST_PAGE 4096
@@ -41,12 +42,13 @@ int tlfs_preflight(void)
     return 0;
 }
 
-static test_result_t configure_cpuid(int fd, int vcpu, uint32_t features)
+static test_result_t configure_cpuid(int fd, int vcpu, uint32_t features, bool long_mode)
 {
     struct {
         struct kvm_cpuid2 header;
         struct kvm_cpuid_entry2 entries[64];
-    } table = {.header.nent = 63};
+    } table = {.header.nent = 62};
+    int query_fd = fd;
     int supported = KVM_CALL(fd, KVM_CHECK_EXTENSION, KVM_CAP_SYS_HYPERV_CPUID);
     if (supported < 0)
         return TEST_INFRA;
@@ -58,11 +60,11 @@ static test_result_t configure_cpuid(int fd, int vcpu, uint32_t features)
             puts("tlfs-skip KVM does not provide Hyper-V CPUID");
             return TEST_SKIP;
         }
-        fd = vcpu;
+        query_fd = vcpu;
     }
-    if (KVM_CALL(fd, KVM_GET_SUPPORTED_HV_CPUID, &table.header) < 0)
+    if (KVM_CALL(query_fd, KVM_GET_SUPPORTED_HV_CPUID, &table.header) < 0)
         return TEST_INFRA;
-    if (table.header.nent >= sizeof(table.entries) / sizeof(*table.entries)) {
+    if (table.header.nent > sizeof(table.entries) / sizeof(*table.entries) - 2) {
         fprintf(stderr, "Invalid KVM Hyper-V CPUID entry count: %u\n", table.header.nent);
         return TEST_INFRA;
     }
@@ -72,16 +74,40 @@ static test_result_t configure_cpuid(int fd, int vcpu, uint32_t features)
         if (entry->function == TLFS_HV_CPUID_FEATURES) {
             available = entry->eax;
             entry->eax &= features;
-            entry->ebx = entry->ecx = entry->edx = 0;
+            entry->ebx = entry->ecx = 0;
+            entry->edx &= long_mode ? TLFS_ACCESS_HYPERCALL_LOCK : 0;
         }
     }
     if ((available & features) != features) {
         printf("tlfs-skip KVM Hyper-V CPUID lacks guest MSR access: EAX=0x%x\n", available);
         return TEST_SKIP;
     }
-    table.entries[table.header.nent++] = (struct kvm_cpuid_entry2){
+    struct kvm_cpuid_entry2 basic = {
         .function = 1, .ecx = UINT32_C(1) << 31,
     };
+    if (long_mode) {
+        struct {
+            struct kvm_cpuid2 header;
+            struct kvm_cpuid_entry2 entries[256];
+        } cpu = {.header.nent = 256};
+        if (KVM_CALL(fd, KVM_GET_SUPPORTED_CPUID, &cpu.header) < 0)
+            return TEST_INFRA;
+        bool have_extended = false;
+        for (unsigned i = 0; i < cpu.header.nent; ++i) {
+            if (cpu.entries[i].function == 1) {
+                basic = cpu.entries[i];
+                basic.ecx |= UINT32_C(1) << 31;
+            } else if (cpu.entries[i].function == 0x80000001) {
+                table.entries[table.header.nent++] = cpu.entries[i];
+                have_extended = true;
+            }
+        }
+        if (!have_extended) {
+            fputs("KVM does not provide extended CPU features for the TLFS state guest\n", stderr);
+            return TEST_INFRA;
+        }
+    }
+    table.entries[table.header.nent++] = basic;
     if (KVM_CALL(vcpu, KVM_SET_CPUID2, &table.header) < 0)
         return TEST_INFRA;
     return TEST_PASS;
@@ -123,7 +149,7 @@ static test_result_t probe(enum tlfs_instruction instruction, struct tlfs_regist
     vcpu = KVM_CALL(vm, KVM_CREATE_VCPU, 0);
     if (vcpu < 0)
         goto out;
-    result = configure_cpuid(fd, vcpu, features);
+    result = configure_cpuid(fd, vcpu, features, false);
     if (result != TEST_PASS)
         goto out;
     result = TEST_INFRA;
@@ -209,4 +235,140 @@ test_result_t tlfs_kvm_probe_vp_index(int advertise, int *guest_gp, struct tlfs_
     *regs = (struct tlfs_registers){.eax = UINT32_MAX, .ecx = TLFS_HV_MSR_VP_INDEX,
                                    .edx = UINT32_MAX};
     return probe(TLFS_RDMSR, regs, features, guest_gp);
+}
+
+static test_result_t run_state_vp(int vcpu, void *memory, int run_size, uint32_t features)
+{
+    struct kvm_sregs sregs;
+    if (KVM_CALL(vcpu, KVM_GET_SREGS, &sregs) < 0)
+        return TEST_INFRA;
+    sregs.cs = (struct kvm_segment){.selector = 8, .limit = UINT32_MAX,
+                                   .type = 11, .present = 1, .s = 1, .l = 1, .g = 1};
+    sregs.ss = sregs.ds = sregs.es = (struct kvm_segment){
+        .selector = 16, .limit = UINT32_MAX, .type = 3, .present = 1, .s = 1, .db = 1, .g = 1,
+    };
+    sregs.gdt.base = TLFS_STATE_GDT;
+    sregs.gdt.limit = 23;
+    sregs.idt.base = TLFS_STATE_IDT;
+    sregs.idt.limit = 14 * 16 - 1;
+    sregs.cr0 = 0x80010033;
+    sregs.cr3 = TLFS_STATE_BASE;
+    sregs.cr4 = 0x20;
+    sregs.efer = 0x500;
+    struct kvm_regs regs = {.rip = TLFS_STATE_CODE, .rsp = TLFS_STATE_STACK - 8, .rflags = 2};
+    if (KVM_CALL(vcpu, KVM_SET_SREGS, &sregs) < 0 || KVM_CALL(vcpu, KVM_SET_REGS, &regs) < 0)
+        return TEST_INFRA;
+    if (features & TLFS_ACCESS_SYNIC) {
+        struct kvm_enable_cap cap = {.cap = KVM_CAP_HYPERV_SYNIC2};
+        if (KVM_CALL(vcpu, KVM_ENABLE_CAP, &cap) < 0)
+            return TEST_INFRA;
+    }
+    struct kvm_run *run = mmap(NULL, run_size, PROT_READ | PROT_WRITE, MAP_SHARED, vcpu, 0);
+    if (run == MAP_FAILED) {
+        perror("mmap KVM state vCPU");
+        return TEST_INFRA;
+    }
+    test_result_t result = TEST_INFRA;
+    for (unsigned i = 0; i < 32; ++i) {
+        if (KVM_CALL(vcpu, KVM_RUN, 0) < 0)
+            goto out;
+        if (run->exit_reason == KVM_EXIT_HYPERV && run->hyperv.type == KVM_EXIT_HYPERV_SYNIC)
+            continue;
+        if (run->exit_reason == KVM_EXIT_IO && run->io.direction == KVM_EXIT_IO_OUT &&
+            run->io.size == 1 && run->io.count == 1) {
+            result = tlfs_finish_state(memory, run->io.port);
+            goto out;
+        }
+        printf("tlfs-fail missing state completion: KVM exit=%u\n", run->exit_reason);
+        result = TEST_FAIL;
+        goto out;
+    }
+    puts("tlfs-infra too many KVM SynIC exits");
+out:
+    if (munmap(run, run_size) != 0) {
+        perror("munmap KVM state vCPU");
+        return TEST_INFRA;
+    }
+    return result;
+}
+
+test_result_t tlfs_execute_state(enum tlfs_state_case scenario, uint32_t features, unsigned vps)
+{
+    int fd = open(KVM_DEVICE, O_RDWR | O_CLOEXEC);
+    int vm = -1, vcpu[2] = {-1, -1};
+    void *memory = MAP_FAILED;
+    test_result_t result = TEST_INFRA;
+    if (fd < 0) {
+        perror(KVM_DEVICE);
+        return TEST_INFRA;
+    }
+    vm = KVM_CALL(fd, KVM_CREATE_VM, 0);
+    if (vm < 0)
+        goto out;
+    if (features & TLFS_ACCESS_SYNIC) {
+        int supported = KVM_CALL(fd, KVM_CHECK_EXTENSION, KVM_CAP_HYPERV_SYNIC2);
+        if (supported <= 0) {
+            if (!supported) {
+                puts("tlfs-skip KVM_CAP_HYPERV_SYNIC2 unavailable");
+                result = TEST_SKIP;
+            }
+            goto out;
+        }
+        struct kvm_enable_cap cap = {.cap = KVM_CAP_SPLIT_IRQCHIP};
+        if (KVM_CALL(vm, KVM_ENABLE_CAP, &cap) < 0)
+            goto out;
+    }
+    memory = mmap(NULL, TLFS_STATE_SIZE, PROT_READ | PROT_WRITE,
+                  MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (memory == MAP_FAILED) {
+        perror("mmap KVM state guest memory");
+        goto out;
+    }
+    if (tlfs_prepare_state(memory, scenario, features) != TEST_PASS)
+        goto out;
+    struct kvm_userspace_memory_region slot = {
+        .guest_phys_addr = TLFS_STATE_BASE, .memory_size = TLFS_STATE_SIZE,
+        .userspace_addr = (uintptr_t)memory,
+    };
+    if (KVM_CALL(vm, KVM_SET_USER_MEMORY_REGION, &slot) < 0)
+        goto out;
+    int run_size = KVM_CALL(fd, KVM_GET_VCPU_MMAP_SIZE, 0);
+    if (run_size < (int)sizeof(struct kvm_run)) {
+        fprintf(stderr, "Invalid KVM vCPU mapping size: %d\n", run_size);
+        goto out;
+    }
+    for (unsigned i = 0; i < vps; ++i) {
+        vcpu[i] = KVM_CALL(vm, KVM_CREATE_VCPU, i);
+        if (vcpu[i] < 0)
+            goto out;
+        result = configure_cpuid(fd, vcpu[i], features, true);
+        if (result != TEST_PASS)
+            goto out;
+        result = TEST_INFRA;
+        if (i && (features & TLFS_ACCESS_SYNIC)) {
+            struct kvm_mp_state mp = {.mp_state = KVM_MP_STATE_RUNNABLE};
+            if (KVM_CALL(vcpu[i], KVM_SET_MP_STATE, &mp) < 0)
+                goto out;
+        }
+    }
+    struct tlfs_state *state = (void *)((uint8_t *)memory + TLFS_STATE_DATA - TLFS_STATE_BASE);
+    for (unsigned i = 0; i < vps; ++i) {
+        state->vp = i;
+        state->status = state->step = 0;
+        result = run_state_vp(vcpu[i], memory, run_size, features);
+        if (result != TEST_PASS)
+            break;
+    }
+out:
+    for (unsigned i = 0; i < vps; ++i)
+        if (vcpu[i] >= 0)
+            close(vcpu[i]);
+    if (vm >= 0)
+        close(vm);
+    if (memory != MAP_FAILED && munmap(memory, TLFS_STATE_SIZE) != 0) {
+        perror("munmap KVM state guest memory");
+        result = TEST_INFRA;
+    }
+    close(fd);
+    return result;
 }

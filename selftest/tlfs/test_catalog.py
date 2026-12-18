@@ -6,6 +6,9 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import platform
+import shutil
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -18,6 +21,26 @@ from tlfs.suite import ROOT, build, tests
 
 
 class CatalogTests(unittest.TestCase):
+    @unittest.skipUnless(platform.machine() == "x86_64" and shutil.which("gcc")
+                         and shutil.which("objdump"), "x86_64 build tools required")
+    def test_state_guest_fits_one_page_without_external_relocations(self):
+        sections = ("tlfs_state_code", "tlfs_state_gp")
+        with tempfile.TemporaryDirectory() as work:
+            obj = Path(work) / "state.o"
+            subprocess.run(["gcc", "-static", "-O2", "-Wall", "-Wextra", "-Werror",
+                            "-I", str(ROOT / "include"), "-c", str(ROOT / "lib/tlfs/state.c"),
+                            "-o", str(obj)], check=True)
+            table = subprocess.check_output(["objdump", "-h", obj], text=True)
+            sizes = {fields[1]: int(fields[2], 16) for line in table.splitlines()
+                     if len(fields := line.split()) > 2 and fields[1] in sections}
+            self.assertEqual(set(sizes), set(sections))
+            self.assertLessEqual(sum(sizes.values()), 4096)
+            for section in sections:
+                with self.subTest(section=section):
+                    relocations = subprocess.check_output(
+                        ["objdump", "-r", "-j", section, obj], text=True)
+                    self.assertNotIn("RELOCATION RECORDS", relocations)
+
     def test_help_lists_provider_with_options_for_the_selected_provider(self):
         for options, firmware in (([], False), (["--provider", "mshv"], True)):
             with self.subTest(options=options), redirect_stdout(StringIO()) as console:
