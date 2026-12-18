@@ -197,10 +197,14 @@ clean-tlfs:
 SELFTESTS += selftest-machine
 LINTS += lint-machine
 CLEANS += clean-machine
+HELP_LINES += "machine: Build the machine guest and archive"
 HELP_LINES += "machine-kernel: Build the machine kernel with KERNEL_CONFIGS and KERNEL_ARGS"
 HELP_LINES += "selftest-machine: Run machine host tests"
 HELP_LINES += "lint-machine: Lint machine Python"
 HELP_LINES += "clean-machine: Remove generated machine outputs"
+
+machine:
+	+$(Q)$(PYTHON) -m machine.build
 
 machine-kernel:
 	+$(Q)$(PYTHON) -m machine.build kernel
@@ -214,9 +218,9 @@ lint-machine:
 clean-machine:
 	$(Q)$(PYTHON) -m rig.clean "$(TARGET)/machine"
 
-.PHONY: machine-kernel selftest-machine lint-machine clean-machine
+.PHONY: machine machine-kernel selftest-machine lint-machine clean-machine
 
-all: virtio mshv tlfs
+all: virtio mshv tlfs machine
 selftest: $(SELFTESTS)
 lint: $(LINTS)
 clean: $(CLEANS)

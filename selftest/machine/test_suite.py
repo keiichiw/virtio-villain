@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Verify machine launch topologies and guest helpers."""
+"""Verify machine launch topologies, catalog rules and guest helpers."""
 
 from pathlib import Path
 import shutil
@@ -9,8 +9,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from rig.appliance import source_catalog
 from machine import suite
 from machine.suite import ROOT, launch_command
+
+TESTS = sorted((ROOT / "tests/machine").glob("*/*.c"))
+PREFIXES = {"acpi": "ACPI", "pci": "PCIE"}
 
 
 class LaunchTests(unittest.TestCase):
@@ -79,6 +83,23 @@ class ExecuteTests(unittest.TestCase):
             self.assertEqual(stop.exception.code, 0)
             self.assertIs(spawn.call_args.kwargs["stdin"], subprocess.PIPE)
             self.assertFalse((Path(work) / "disk.raw").exists())
+
+
+class CatalogTests(unittest.TestCase):
+    def test_ids_follow_their_category_and_file_names(self):
+        catalog = source_catalog(TESTS, "REGISTER_MACHINE_TEST", metadata=True,
+                                 definitions=[ROOT / "include/machine/spec.h"])
+        self.assertEqual(len(catalog), len(TESTS))
+        for path in TESTS:
+            with self.subTest(path=path.name):
+                name = path.stem.split("_")[0].upper()
+                self.assertTrue(name.startswith(PREFIXES[path.parent.name]))
+                self.assertIn(name, catalog)
+                self.assertIn(catalog[name][1], ("ACPI-6.6", "PCIe-6.4", "PCIFW-3.3"))
+
+    def test_build_compiles_every_test(self):
+        sources = suite.build(ROOT).sources(ROOT)
+        self.assertTrue(set(TESTS) <= set(sources))
 
 
 @unittest.skipUnless(shutil.which("cc"), "C compiler required")
