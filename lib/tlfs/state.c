@@ -157,6 +157,9 @@ static void guest_state(void)
     } else if (state->scenario == TLFS_SINT_DEFAULT) {
         for (unsigned i = 0; i < 16; ++i)
             CHECK(rdmsr(SINT0 + i), MASKED, ==);
+    } else if (state->scenario == TLFS_TIMER_DEFAULT) {
+        for (unsigned i = 0; i < 4; ++i)
+            CHECK(rdmsr(STIMER0 + 2 * i), 0, ==);
     } else {
         state->status = 0;
         goto done;
