@@ -197,14 +197,18 @@ static void guest_state(void)
         if (state->vp == 0)
             wrmsr(SINT0 + 1, MASKED | 0x40);
         CHECK(rdmsr(SINT0 + 1), MASKED | (state->vp == 0 ? 0x40 : 0), ==);
-    } else if (state->scenario == TLFS_TIMER_AUTOENABLE) {
+    } else if (state->scenario == TLFS_TIMER_AUTOENABLE || state->scenario == TLFS_TIMER_STOP) {
         wrmsr(STIMER0, TIMER_SINT | PERIODIC | AUTOENABLE);
         wrmsr(COUNT0, UINT64_C(100000000));
         CHECK(rdmsr(STIMER0) & ENABLE, ENABLE, ==);
         wrmsr(COUNT0, 0);
-        wrmsr(STIMER0, TIMER_SINT | PERIODIC);
-        wrmsr(COUNT0, UINT64_C(100000000));
-        CHECK(rdmsr(STIMER0) & ENABLE, 0, ==);
+        if (state->scenario == TLFS_TIMER_STOP) {
+            CHECK(rdmsr(STIMER0) & ENABLE, 0, ==);
+        } else {
+            wrmsr(STIMER0, TIMER_SINT | PERIODIC);
+            wrmsr(COUNT0, UINT64_C(100000000));
+            CHECK(rdmsr(STIMER0) & ENABLE, 0, ==);
+        }
     } else {
         state->status = 0;
         goto done;
