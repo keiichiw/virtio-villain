@@ -193,6 +193,10 @@ static void guest_state(void)
               PAGE_A | ENABLE | LOCK, ==);
     } else if (state->scenario == TLFS_SYNIC_DEFAULT) {
         CHECK(rdmsr(SCONTROL), 0, ==);
+    } else if (state->scenario == TLFS_SINT_LOCAL) {
+        if (state->vp == 0)
+            wrmsr(SINT0 + 1, MASKED | 0x40);
+        CHECK(rdmsr(SINT0 + 1), MASKED | (state->vp == 0 ? 0x40 : 0), ==);
     } else {
         state->status = 0;
         goto done;
