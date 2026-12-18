@@ -125,16 +125,16 @@ class Mshv(Catalog, MshvSuite):
 
 
 def run(context, argv):
-    """Run TLFS tests on MSHV."""
+    """Run TLFS tests on KVM or MSHV."""
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    parser.add_argument("--provider", choices=("mshv",), default="mshv")
+    parser.add_argument("--provider", choices=PROVIDERS, default="kvm")
     options, extra = parser.parse_known_args(argv)
     spec = build(context.root, options.provider)
     mshv = options.provider == "mshv"
     appliance = Mshv if mshv else Kvm
     out = spec.context()
     if "-h" in extra or "--help" in extra:
-        print("Select --provider mshv (default: mshv).")
+        print("Select --provider {kvm,mshv} (default: kvm).")
     hint = ("Build it with make mshv-kernel MSHV_SOURCE=PATH." if mshv
             else "Build it with make tlfs-kernel.")
     policy = appliance(

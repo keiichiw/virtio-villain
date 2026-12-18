@@ -11,4 +11,5 @@ if __name__ == "__main__":
     if sys.argv[1:]:
         main(build(ROOT, "kvm"))
     else:
-        main(build(ROOT, "mshv"), ["initramfs"])
+        for provider in ("kvm", "mshv"):
+            main(build(ROOT, provider), ["initramfs"])

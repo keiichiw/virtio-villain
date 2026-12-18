@@ -175,7 +175,7 @@ clean-mshv:
 SELFTESTS += selftest-tlfs
 LINTS += lint-tlfs
 CLEANS += clean-tlfs
-HELP_LINES += "tlfs: Build the MSHV TLFS appliance" "tlfs-kernel: Build the nested KVM kernel"
+HELP_LINES += "tlfs: Build both TLFS appliances" "tlfs-kernel: Build the nested KVM kernel"
 
 tlfs:
 	+$(Q)$(PYTHON) -m tlfs.build

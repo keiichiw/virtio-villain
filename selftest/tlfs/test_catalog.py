@@ -69,7 +69,7 @@ class CatalogTests(unittest.TestCase):
             prepare.assert_called_once_with(output.target / "boot", kernel, output.initramfs,
                                             esp, firmware)
 
-    def test_mshv_skips_kvm_cases_without_launch(self):
+    def test_explicit_mismatches_skip_in_both_directions_without_launch(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             spec = root / "include/tlfs/spec.h"
@@ -81,7 +81,7 @@ class CatalogTests(unittest.TestCase):
                 directory.mkdir(parents=True)
                 (directory / f"{name.lower()}.c").write_text(
                     f'REGISTER_TLFS_TEST({name}, test, "Example", TLFS_SPEC_V6_0B, "2.4");\n')
-            for provider, required in (("mshv", "kvm"),):
+            for provider, required in (("kvm", "mshv"), ("mshv", "kvm")):
                 with self.subTest(provider=provider), patch.object(suite, "ROOT", root), \
                      redirect_stdout(StringIO()) as console:
                     output = root / f"{provider}-results"
