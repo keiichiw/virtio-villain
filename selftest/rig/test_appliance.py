@@ -1461,6 +1461,30 @@ class ParallelTests(unittest.TestCase):
 
 
 class HumanOutputTests(unittest.TestCase):
+    def test_guest_feature_skip_does_not_hide_or_fail_other_assertions(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            image = root / "image"
+            image.write_bytes(b"image")
+
+            class ExampleSuite(appliance.Appliance):
+                def build_command(self, args, selected, token):
+                    name, = selected
+                    verdict = {"EX001": "SKIP", "EX002": "PASS", "EX003": "INFRA"}[name]
+                    text = output(verdict).replace("token", token).replace("EX001", name)
+                    return [sys.executable, "-c", f"print({text!r}, end='')"]
+
+            suite = ExampleSuite("example", "example-v1", root / "init", image,
+                                 allow_guest_skips=True, **IDENTITY)
+            for index, (selected, status) in enumerate((
+                    (["EX001"], 2), (["EX001", "EX002"], 0), (["EX001", "EX003"], 2))):
+                with self.subTest(selected=selected):
+                    args = appliance.parse_args(suite, [
+                        "--kernel", str(image), "--output", str(root / str(index))])
+                    with contextlib.redirect_stdout(io.StringIO()) as captured:
+                        self.assertEqual(appliance.launch(suite, args, selected), status)
+                    self.assertIn("[SKIP]", captured.getvalue())
+
     def test_specification_columns_are_aligned_across_tests_and_repetitions(self):
         info = {
             "EX001": ("x" * 100, "6.0b", "7.8"),

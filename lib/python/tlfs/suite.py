@@ -150,5 +150,5 @@ def run(context, argv):
         name="TLFS (MSHV / Hyper-V)" if mshv else "TLFS (KVM)",
         contract=CONTRACT, binary=out.binary, initramfs=out.initramfs, build_spec=spec,
         tag="mshv" if mshv else TAG, protocol_prefix=PROTOCOL_PREFIX, host_shutdown=True,
-        kernel_build_hint=hint)
+        kernel_build_hint=hint, allow_guest_skips=True)
     return main(policy, [f"--provider={options.provider}", *extra])

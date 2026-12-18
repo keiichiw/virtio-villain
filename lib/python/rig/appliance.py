@@ -49,6 +49,8 @@ class Appliance:
     fail_interrupted_test reports the test that started last as FAIL when
     the launcher exits, the deadline expires or the guest kernel panics
     before the run completes. Suites whose tests attack the VMM use it.
+    allow_guest_skips reports isolated guest skips without failing a run
+    that executed other assertions.
     """
 
     name: str
@@ -63,6 +65,7 @@ class Appliance:
     kernel: Optional[Path] = None
     kernel_build_hint: Optional[str] = None
     build_spec: Optional[BuildSpec] = None
+    allow_guest_skips: bool = False
 
     def __post_init__(self):
         if (not self.name or not isinstance(self.contract, str)
@@ -461,7 +464,9 @@ def launch(appliance, args, selected, descriptions=None, *, skip_reasons=None):
                 report["interrupted"] = True
             report["runs"] = [completed[key] for key in sorted(completed)]
             if runs_tests:
-                report["status"] = max(run["status"] for run in report["runs"])
+                report["status"] = max(
+                    (run["status"] for run in report["runs"] if not appliance.allow_guest_skips
+                     or run["status"] or run["tests"] != {run["test"]: "SKIP"}), default=2)
         if report.get("interrupted"):
             report["status"] = 2
         (directory / "results.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -531,6 +536,10 @@ def launch(appliance, args, selected, descriptions=None, *, skip_reasons=None):
                     raise RuntimeError("Console exceeds 16 MiB parsing limit; full log retained")
                 outcome.update(parse_results(log_path.read_text(errors="replace"), [test],
                                              run_id, appliance.contract, appliance.protocol_prefix))
+                # The guest counts no assertions as one infrastructure result.
+                if (appliance.allow_guest_skips and outcome["tests"] == {test: "SKIP"}
+                        and outcome["summary"]["infra"] == 1):
+                    outcome["status"] = 0
             except (OSError, RuntimeError, ValueError,
                     subprocess.SubprocessError, KeyboardInterrupt) as error:
                 outcome["error"] = str(error) or "Interrupted"
