@@ -55,9 +55,12 @@ def install_suite(root):
             shutil.copyfile(source, destination)
     if not (root / "include/mshv").exists():
         shutil.copytree(ROOT / "include/mshv", root / "include/mshv")
+    spec = root / "include/tlfs/spec.h"
+    if not spec.exists():
+        spec.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / "include/tlfs/spec.h", spec)
     for name in ("bin/mshv/mshv.c", "lib/mshv/appliance.c", "lib/mshv/lifecycle.c",
-                 "lib/mshv/registers.c",
-                 "lib/mshv/translation.c"):
+                 "lib/mshv/registers.c"):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists():

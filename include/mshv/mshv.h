@@ -9,6 +9,7 @@
 /* Diagnostic and command line tag shared with the host, mshv.TAG. */
 #define RIG_TAG "mshv"
 #include "rig/appliance.h"
+#include "tlfs/spec.h"
 
 #if !defined(__x86_64__)
 #error "The MSHV test ABI supports x86_64 only"
@@ -17,9 +18,9 @@
 enum mshv_cpuid_leaf {
     MSHV_X86_CPUID_FEATURES = 0x00000001,
     HYPERV_CPUID_VENDOR_AND_MAX_FUNCTIONS = 0x40000000,
-    HYPERV_CPUID_INTERFACE = 0x40000001,
+    HYPERV_CPUID_INTERFACE = TLFS_HV_CPUID_INTERFACE,
     HYPERV_CPUID_SYSTEM_IDENTITY = 0x40000002,
-    HYPERV_CPUID_FEATURES = 0x40000003,
+    HYPERV_CPUID_FEATURES = TLFS_HV_CPUID_FEATURES,
     HYPERV_CPUID_IMPLEMENTATION_LIMITS = 0x40000005,
 };
 
@@ -31,7 +32,7 @@ enum mshv_cpuid_leaf {
 #define HYPERV_HYPERVISOR_PRESENT_BIT UINT32_C(0x80000000)
 
 /* HYPERV_CPUID_INTERFACE.EAX encodes little endian ASCII "Hv#1". */
-#define MSHV_HYPERV_INTERFACE_HV1_SIGNATURE UINT32_C(0x31237648)
+#define MSHV_HYPERV_INTERFACE_HV1_SIGNATURE TLFS_HV_INTERFACE
 
 /* HYPERV_CPUID_FEATURES.EBX privilege bits from hvgdk_mini.h. */
 enum mshv_hyperv_partition_privilege {
@@ -270,7 +271,7 @@ enum mshv_hyperv_partition_property {
 #define MSHV_HV_FEATURE_VP_INDEX (UINT64_C(1) << 8)
 #define MSHV_TLFS_BASIC_FEATURES \
     (MSHV_HV_FEATURE_HYPERVISOR_PRESENT | MSHV_HV_FEATURE_HV1 | MSHV_HV_FEATURE_VP_INDEX)
-#define MSHV_HV_CPUID_ACCESS_VP_INDEX (UINT32_C(1) << 6)
+#define MSHV_HV_CPUID_ACCESS_VP_INDEX TLFS_HV_ACCESS_VP_INDEX
 
 #define HV_TRANSLATE_GVA_VALIDATE_READ UINT64_C(0x0001)
 #define HV_TRANSLATE_GVA_VALIDATE_WRITE UINT64_C(0x0002)
@@ -318,13 +319,8 @@ struct mshv_paging_fixture {
     int mapped;
 };
 
-#define TLFS_SPEC_V6_0B "6.0b"
-
 #define REGISTER_MSHV_TEST(name, func, description, specver, sect) \
     RIG_REGISTER_TEST_SPEC(mshv_registry, name, func, description, specver, sect)
-
-#define REGISTER_MSHV_TEST_XFAIL(name, func, description, specver, sect) \
-    RIG_REGISTER_TEST_SPEC_XFAIL(mshv_registry, name, func, description, specver, sect)
 
 extern const struct rig_test_entry __start_mshv_registry[];
 extern const struct rig_test_entry __stop_mshv_registry[];
@@ -355,6 +351,8 @@ test_result_t mshv_query_cpuid(struct mshv_fixture *f, uint32_t function,
                                struct mshv_get_vp_cpuid_values *args);
 test_result_t mshv_create_paging_fixture(struct mshv_fixture *f,
                                         struct mshv_paging_fixture *tables, uint8_t flags);
+test_result_t mshv_map_page_tables(struct mshv_fixture *f,
+                                  struct mshv_paging_fixture *tables, uint8_t flags);
 test_result_t mshv_release_page_tables(struct mshv_fixture *f,
                                        struct mshv_paging_fixture *tables);
 void mshv_reset_page_tables(struct mshv_paging_fixture *tables);

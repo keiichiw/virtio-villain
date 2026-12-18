@@ -9,7 +9,7 @@
 #include <inttypes.h>
 #include <string.h>
 
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t check_values(const uint32_t *names,
                                   const union hv_register_value *expected,
@@ -69,6 +69,6 @@ static test_result_t register_values(struct mshv_fixture *f)
     return TEST_PASS;
 }
 
-REGISTER_MSHV_TEST(TL0001, register_values,
+REGISTER_TLFS_TEST(TL0001, register_values,
                    "Scalar zero extension and full XMM values",
                    TLFS_SPEC_V6_0B, "7.8");

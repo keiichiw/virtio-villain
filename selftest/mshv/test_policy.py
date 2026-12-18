@@ -103,8 +103,6 @@ class PolicyTests(unittest.TestCase):
         suite = create()
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / "include/mshv").mkdir(parents=True)
-            (root / "include/mshv/mshv.h").write_text('#define TLFS_SPEC_V6_0B "6.0b"\n')
             framework = root
             framework.mkdir(exist_ok=True)
             record = root / "sources"
@@ -140,8 +138,7 @@ class PolicyTests(unittest.TestCase):
                     ], check=True, capture_output=True, text=True, timeout=20)
                     expected = [root / name for name in (
                         "bin/mshv/mshv.c", "lib/mshv/appliance.c",
-                        "lib/mshv/lifecycle.c", "lib/mshv/registers.c",
-                        "lib/mshv/translation.c", "lib/rig/io.c")]
+                        "lib/mshv/lifecycle.c", "lib/mshv/registers.c", "lib/rig/io.c")]
                     expected.extend(sorted(paths[name] for name in names))
                     self.assertEqual(record.read_text().split(), list(map(str, expected)))
                     with patch.dict(suite.list_tests.__globals__, {"ROOT": root}):

@@ -7,7 +7,7 @@
  * MSHV additionally supplies explicit supervisor access context.
  * Requires 4 KiB pages and x86-64 paging state access. No VP execution.
  */
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t check_page_tables(struct mshv_fixture *f)
 {
@@ -47,6 +47,6 @@ static test_result_t gva_translation(struct mshv_fixture *f)
     return result;
 }
 
-REGISTER_MSHV_TEST(TL0005, gva_translation,
+REGISTER_TLFS_TEST(TL0005, gva_translation,
                    "Address translation and page permission results",
                    TLFS_SPEC_V6_0B, "9.4");

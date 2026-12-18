@@ -29,9 +29,7 @@ def vmm_backend(binary, backend):
 
 class MshvSuite(Appliance):
     def list_tests(self, binary):
-        return source_catalog(
-            test_sources(ROOT), "REGISTER_MSHV_TEST", metadata=True,
-            definitions=[ROOT / "include/mshv/mshv.h"])
+        return source_catalog(test_sources(ROOT), "REGISTER_MSHV_TEST", metadata=True)
 
     def boot_inputs(self, build_dir):
         return BootInputs(create_build(self.build_spec.root).context(build_dir))

@@ -6,7 +6,7 @@
  * page not present. Valid low and high canonical aliases remain mapped.
  * Requires 4 KiB pages and x86-64 paging state access. No VP execution.
  */
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t check_gva_range(struct mshv_fixture *f, struct mshv_paging_fixture *tables)
 {
@@ -42,6 +42,6 @@ static test_result_t gva_range(struct mshv_fixture *f)
     return result;
 }
 
-REGISTER_MSHV_TEST(TL0011, gva_range,
+REGISTER_TLFS_TEST(TL0011, gva_range,
                    "GVA range validation in four level paging",
                    TLFS_SPEC_V6_0B, "9.4");

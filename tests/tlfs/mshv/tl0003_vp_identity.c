@@ -8,7 +8,7 @@
  */
 #include <inttypes.h>
 
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t check_index(int fd, uint32_t index)
 {
@@ -50,6 +50,6 @@ out:
     return result;
 }
 
-REGISTER_MSHV_TEST(TL0003, vp_identity,
+REGISTER_TLFS_TEST(TL0003, vp_identity,
                    "VP indices and independent register state",
                    TLFS_SPEC_V6_0B, "7.2");

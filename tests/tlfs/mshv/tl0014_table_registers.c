@@ -10,7 +10,7 @@
 #include <inttypes.h>
 #include <string.h>
 
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t check_table(uint32_t name, const struct hv_x64_table_register *expected,
                                  const struct hv_x64_table_register *actual)
@@ -66,6 +66,6 @@ static test_result_t table_registers(struct mshv_fixture *f)
     return TEST_PASS;
 }
 
-REGISTER_MSHV_TEST(TL0014, table_registers,
+REGISTER_TLFS_TEST(TL0014, table_registers,
                    "Descriptor table register field preservation",
                    TLFS_SPEC_V6_0B, "7.9");

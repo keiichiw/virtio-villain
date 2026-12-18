@@ -10,7 +10,7 @@
 #include <string.h>
 #include <sys/mman.h>
 
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t check_pages(struct mshv_fixture *f, uint8_t *page)
 {
@@ -51,6 +51,6 @@ static test_result_t synic_state(struct mshv_fixture *f)
     return result;
 }
 
-REGISTER_MSHV_TEST(TL0006, synic_state,
+REGISTER_TLFS_TEST(TL0006, synic_state,
                    "Initial SynIC message and event page contents",
                    TLFS_SPEC_V6_0B, "11.9");

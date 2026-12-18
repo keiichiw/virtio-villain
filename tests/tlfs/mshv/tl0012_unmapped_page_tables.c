@@ -6,9 +6,8 @@
  * unmapped and return the GPA of that page.
  * Requires 4 KiB pages and x86-64 paging state access. No VP execution.
  * Use the raw hypercall because the MSHV compatibility ioctl hides GPA faults.
- * Expected failure while nested Hyper-V returns zero for the faulting GPA page.
  */
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t check_unmapped_tables(struct mshv_fixture *f,
                                           struct mshv_paging_fixture *tables)
@@ -48,6 +47,6 @@ static test_result_t unmapped_page_tables(struct mshv_fixture *f)
     return result;
 }
 
-REGISTER_MSHV_TEST_XFAIL(TL0012, unmapped_page_tables,
+REGISTER_TLFS_TEST_XFAIL(TL0012, unmapped_page_tables,
                    "Unmapped page table GPA fault reporting",
                    TLFS_SPEC_V6_0B, "9.4");

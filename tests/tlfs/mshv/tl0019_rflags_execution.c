@@ -7,13 +7,12 @@
  * Section 7.3 describes the invalid register exit on resume.
  * Requires executable child memory, long mode and I/O intercepts.
  * Execute a valid control before the invalid run. Do not repair or retry.
- * Expected failure while invalid RFLAGS are rejected only on VP entry.
  */
 #include <errno.h>
 #include <inttypes.h>
 #include <string.h>
 
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 #define CODE_GVA MSHV_GVA_VIRTUAL_BASE
 #define RESULT_GVA (CODE_GVA + MSHV_HV_PAGE_SIZE)
@@ -212,6 +211,6 @@ static test_result_t rflags_execution(struct mshv_fixture *f)
     return result;
 }
 
-REGISTER_MSHV_TEST_XFAIL(TL0019, rflags_execution,
+REGISTER_TLFS_TEST_XFAIL(TL0019, rflags_execution,
                    "RFLAGS validation before child VP execution",
                    TLFS_SPEC_V6_0B, "7.10.1");

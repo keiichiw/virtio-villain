@@ -10,7 +10,7 @@
 #include <inttypes.h>
 #include <string.h>
 
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t invalid_register_names(struct mshv_fixture *f)
 {
@@ -55,6 +55,6 @@ static test_result_t invalid_register_names(struct mshv_fixture *f)
     return TEST_PASS;
 }
 
-REGISTER_MSHV_TEST(TL0017, invalid_register_names,
+REGISTER_TLFS_TEST(TL0017, invalid_register_names,
                    "Invalid register name status reporting",
                    TLFS_SPEC_V6_0B, "7.10.2");

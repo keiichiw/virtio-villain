@@ -9,7 +9,7 @@
  */
 #include <inttypes.h>
 
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t check_table_bits(struct mshv_fixture *f, struct mshv_paging_fixture *tables)
 {
@@ -59,6 +59,6 @@ static test_result_t page_table_bits(struct mshv_fixture *f)
     return result;
 }
 
-REGISTER_MSHV_TEST(TL0008, page_table_bits,
+REGISTER_TLFS_TEST(TL0008, page_table_bits,
                    "Accessed and dirty page table bit updates",
                    TLFS_SPEC_V6_0B, "9.4");

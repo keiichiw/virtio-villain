@@ -13,7 +13,7 @@
 #include <string.h>
 #include <sys/mman.h>
 
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 #define CODE_GPA UINT32_C(0x20000)
 #define MARKER_OFFSET 0x100
@@ -210,6 +210,6 @@ static test_result_t segment_limit_execution(struct mshv_fixture *f)
     return result;
 }
 
-REGISTER_MSHV_TEST(TL0020, segment_limit_execution,
+REGISTER_TLFS_TEST(TL0020, segment_limit_execution,
                    "Legacy CS limit validation before child VP execution",
                    TLFS_SPEC_V6_0B, "7.9");

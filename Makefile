@@ -172,12 +172,34 @@ clean-mshv:
 .PHONY: mshv mshv-init mshv-initramfs mshv-build mshv-kernel mshv-esp mshv-firmware \
         selftest-mshv lint-mshv clean-mshv
 
-all: virtio mshv
+SELFTESTS += selftest-tlfs
+LINTS += lint-tlfs
+CLEANS += clean-tlfs
+HELP_LINES += "tlfs: Build the MSHV TLFS appliance" "tlfs-kernel: Build the nested KVM kernel"
+
+tlfs:
+	+$(Q)$(PYTHON) -m tlfs.build
+
+tlfs-kernel:
+	+$(Q)$(PYTHON) -m tlfs.build kernel
+
+selftest-tlfs:
+	$(Q)$(PYTHON) -m unittest discover -s selftest/tlfs -p 'test_*.py'
+
+lint-tlfs:
+	$(Q)flake8 lib/python/tlfs selftest/tlfs
+
+clean-tlfs:
+	$(Q)$(PYTHON) -m rig.clean "$(TARGET)/tlfs"
+
+.PHONY: tlfs tlfs-kernel selftest-tlfs lint-tlfs clean-tlfs
+
+all: virtio mshv tlfs
 selftest: $(SELFTESTS)
 lint: $(LINTS)
 clean: $(CLEANS)
 help:
-	@printf '%s\n' "all: Build both suites" "selftest: Run all host tests" \
+	@printf '%s\n' "all: Build all suites" "selftest: Run all host tests" \
 	  "lint: Lint all Python" "clean: Remove generated outputs" \
 	  "help: Show targets" $(HELP_LINES)
 	@printf '%s\n' \

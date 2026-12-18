@@ -9,7 +9,7 @@
  */
 #include <string.h>
 
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t segment_registers(struct mshv_fixture *f)
 {
@@ -61,6 +61,6 @@ static test_result_t segment_registers(struct mshv_fixture *f)
     return TEST_PASS;
 }
 
-REGISTER_MSHV_TEST(TL0013, segment_registers,
+REGISTER_TLFS_TEST(TL0013, segment_registers,
                    "Segment register field preservation",
                    TLFS_SPEC_V6_0B, "7.9");

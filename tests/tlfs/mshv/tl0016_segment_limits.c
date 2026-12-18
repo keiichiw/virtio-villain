@@ -8,7 +8,7 @@
  * Requires legacy segment and mode register access. No VP execution.
  * Each invalid write contains one register.
  */
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t segment_limits(struct mshv_fixture *f)
 {
@@ -50,6 +50,6 @@ static test_result_t segment_limits(struct mshv_fixture *f)
     return TEST_PASS;
 }
 
-REGISTER_MSHV_TEST(TL0016, segment_limits,
+REGISTER_TLFS_TEST(TL0016, segment_limits,
                    "Legacy segment limit granularity",
                    TLFS_SPEC_V6_0B, "7.9");

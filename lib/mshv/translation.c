@@ -46,6 +46,12 @@ test_result_t mshv_create_paging_fixture(struct mshv_fixture *f,
     *tables = (struct mshv_paging_fixture){0};
     if (mshv_create_configured(f, MSHV_PARTITION_FLAGS_NONE, MSHV_TLFS_BASIC_FEATURES) != TEST_PASS)
         return TEST_FAIL;
+    return mshv_map_page_tables(f, tables, flags);
+}
+
+test_result_t mshv_map_page_tables(struct mshv_fixture *f,
+                                  struct mshv_paging_fixture *tables, uint8_t flags)
+{
     const size_t size = MSHV_GVA_PAGES * MSHV_HV_PAGE_SIZE;
     uint64_t *memory = mmap(NULL, size, PROT_READ | PROT_WRITE,
                             MAP_SHARED | MAP_ANONYMOUS, -1, 0);

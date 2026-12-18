@@ -6,7 +6,7 @@
  * violation. NX does not prevent reads.
  * Requires child NX support and executable GPA mappings. No VP execution.
  */
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t check_execute(struct mshv_fixture *f, struct mshv_paging_fixture *tables)
 {
@@ -71,6 +71,6 @@ static test_result_t execute_permissions(struct mshv_fixture *f)
     return result;
 }
 
-REGISTER_MSHV_TEST(TL0009, execute_permissions,
+REGISTER_TLFS_TEST(TL0009, execute_permissions,
                    "Execute validation and NX page permissions",
                    TLFS_SPEC_V6_0B, "9.4");

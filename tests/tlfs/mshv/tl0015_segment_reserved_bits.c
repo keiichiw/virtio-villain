@@ -6,9 +6,8 @@
  * Section 7.9 identifies segment attribute bits 8 through 11 as reserved.
  * Requires x86-64 segment register access. No VP execution.
  * Each rejected write contains one register. No batch rollback is assumed.
- * Expected failure while reserved segment attribute bits are accepted.
  */
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t segment_reserved_bits(struct mshv_fixture *f)
 {
@@ -40,6 +39,6 @@ static test_result_t segment_reserved_bits(struct mshv_fixture *f)
     return TEST_PASS;
 }
 
-REGISTER_MSHV_TEST_XFAIL(TL0015, segment_reserved_bits,
+REGISTER_TLFS_TEST_XFAIL(TL0015, segment_reserved_bits,
                    "Reserved segment attribute bit restrictions",
                    TLFS_SPEC_V6_0B, "7.10.1");

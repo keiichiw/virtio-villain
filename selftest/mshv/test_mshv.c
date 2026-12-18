@@ -9,7 +9,7 @@
 #include <string.h>
 #include <sys/resource.h>
 
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static int types[4096], indices[4096], owners[4096], next_fd = 20, open_fds;
 static int references, calls, fail_at, corrupt_read, close_failure;
@@ -1090,8 +1090,8 @@ int main(void)
     int concurrent_opens = 0, concurrent_closes = 0, concurrent_fds = 0;
     int unwind_calls = 0, unwind_opens = 0, unwind_closes = 0, unwind_fds = 0;
     int unwind_limits = 0;
-    for (const struct rig_test_entry *test = __start_mshv_registry;
-         test < __stop_mshv_registry; ++test) {
+    for (const struct rig_test_entry *test = __start_tlfs_registry;
+         test < __stop_tlfs_registry; ++test) {
         assert(execute(test) == TEST_PASS);
         for (unsigned i = 0; i < sizeof(tlfs) / sizeof(tlfs[0]); ++i) {
             if (!strcmp(test->name, tlfs_names[i])) {
@@ -1102,6 +1102,10 @@ int main(void)
                 tlfs_fds[i] = fd_checks;
             }
         }
+    }
+    for (const struct rig_test_entry *test = __start_mshv_registry;
+         test < __stop_mshv_registry; ++test) {
+        assert(execute(test) == TEST_PASS);
         if (!strcmp(test->name, "ML0001"))
             lifecycle = test;
         if (!strcmp(test->name, "MR0001"))

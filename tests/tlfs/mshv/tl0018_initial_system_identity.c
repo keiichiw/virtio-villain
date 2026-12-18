@@ -10,7 +10,7 @@
  */
 #include <inttypes.h>
 
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t initial_system_identity(struct mshv_fixture *f)
 {
@@ -32,6 +32,6 @@ static test_result_t initial_system_identity(struct mshv_fixture *f)
     return TEST_PASS;
 }
 
-REGISTER_MSHV_TEST(TL0018, initial_system_identity,
+REGISTER_TLFS_TEST(TL0018, initial_system_identity,
                    "Initial child hypervisor system identity",
                    TLFS_SPEC_V6_0B, "2.4");

@@ -6,7 +6,7 @@
  * page tables when CR0.PG is clear.
  * Requires VP CR0 and CR3 access. No guest memory mapping or VP execution.
  */
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t paging_disabled(struct mshv_fixture *f)
 {
@@ -37,6 +37,6 @@ static test_result_t paging_disabled(struct mshv_fixture *f)
     return TEST_PASS;
 }
 
-REGISTER_MSHV_TEST(TL0007, paging_disabled,
+REGISTER_TLFS_TEST(TL0007, paging_disabled,
                    "Identity translation with paging disabled",
                    TLFS_SPEC_V6_0B, "9.4");

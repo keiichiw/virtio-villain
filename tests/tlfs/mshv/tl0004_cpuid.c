@@ -7,7 +7,7 @@
  * Requires child synthetic features configurable before initialization.
  * Check two child policies without comparing child CPUID with parent CPUID.
  */
-#include "mshv/mshv.h"
+#include "tlfs/mshv.h"
 
 static test_result_t cpuid(struct mshv_fixture *f)
 {
@@ -49,6 +49,6 @@ static test_result_t cpuid(struct mshv_fixture *f)
     return TEST_PASS;
 }
 
-REGISTER_MSHV_TEST(TL0004, cpuid,
+REGISTER_TLFS_TEST(TL0004, cpuid,
                    "Hv#1 discovery and configured child CPUID features",
                    TLFS_SPEC_V6_0B, "2.4");
