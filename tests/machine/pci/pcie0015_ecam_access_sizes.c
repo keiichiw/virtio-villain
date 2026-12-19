@@ -12,6 +12,8 @@
  * what it read on a function with a writable Interrupt Line. The VMM must
  * keep running, the identity, BAR and capability pointer registers of every
  * function must keep their values and the Interrupt Line must still work.
+ * Architectures that fault on unaligned device accesses, such as ARM64,
+ * issue only naturally aligned accesses.
  */
 #include <inttypes.h>
 #include <stdlib.h>
@@ -52,10 +54,26 @@ struct target {
     uint32_t snapshot[SNAPSHOT];
 };
 
+/*
+ * x86 issues any width at any alignment. ARM64 faults on unaligned device
+ * accesses, so other architectures issue only naturally aligned ones.
+ */
+static int issuable(unsigned offset, unsigned size)
+{
+#if defined(__x86_64__)
+    (void)offset;
+    (void)size;
+    return 1;
+#else
+    return offset % size == 0;
+#endif
+}
+
 /* Exact width accesses, so the compiler cannot split or merge them. */
 static uint64_t load(const volatile uint8_t *address, unsigned size)
 {
     uint64_t value;
+#if defined(__x86_64__)
     if (size == 1) {
         uint8_t byte;
         __asm__ volatile("movb (%1), %0" : "=q"(byte) : "r"(address) : "memory");
@@ -71,11 +89,29 @@ static uint64_t load(const volatile uint8_t *address, unsigned size)
     } else {
         __asm__ volatile("movq (%1), %0" : "=r"(value) : "r"(address) : "memory");
     }
+#elif defined(__aarch64__)
+    uint32_t narrow;
+    if (size == 1) {
+        __asm__ volatile("ldrb %w0, [%1]" : "=r"(narrow) : "r"(address) : "memory");
+        value = narrow;
+    } else if (size == 2) {
+        __asm__ volatile("ldrh %w0, [%1]" : "=r"(narrow) : "r"(address) : "memory");
+        value = narrow;
+    } else if (size == 4) {
+        __asm__ volatile("ldr %w0, [%1]" : "=r"(narrow) : "r"(address) : "memory");
+        value = narrow;
+    } else {
+        __asm__ volatile("ldr %x0, [%1]" : "=r"(value) : "r"(address) : "memory");
+    }
+#else
+#error "PCIE0015 needs exact width accesses for this architecture"
+#endif
     return value;
 }
 
 static void store(volatile uint8_t *address, unsigned size, uint64_t value)
 {
+#if defined(__x86_64__)
     if (size == 1)
         __asm__ volatile("movb %0, (%1)" : : "q"((uint8_t)value), "r"(address) : "memory");
     else if (size == 2)
@@ -84,6 +120,20 @@ static void store(volatile uint8_t *address, unsigned size, uint64_t value)
         __asm__ volatile("movl %0, (%1)" : : "r"((uint32_t)value), "r"(address) : "memory");
     else
         __asm__ volatile("movq %0, (%1)" : : "r"(value), "r"(address) : "memory");
+#elif defined(__aarch64__)
+    if (size == 1)
+        __asm__ volatile("strb %w0, [%1]" : : "r"((uint32_t)(uint8_t)value), "r"(address)
+                         : "memory");
+    else if (size == 2)
+        __asm__ volatile("strh %w0, [%1]" : : "r"((uint32_t)(uint16_t)value), "r"(address)
+                         : "memory");
+    else if (size == 4)
+        __asm__ volatile("str %w0, [%1]" : : "r"((uint32_t)value), "r"(address) : "memory");
+    else
+        __asm__ volatile("str %x0, [%1]" : : "r"(value), "r"(address) : "memory");
+#else
+#error "PCIE0015 needs exact width accesses for this architecture"
+#endif
 }
 
 static unsigned layout(const struct target *target)
@@ -102,6 +152,8 @@ static unsigned check_inside(const struct target *target)
                 continue;
             for (unsigned size = 1; size <= 2; size *= 2) {
                 for (unsigned shift = 0; shift + size <= 4; ++shift) {
+                    if (!issuable(dword + shift, size))
+                        continue;
                     uint64_t expected = (value >> (8 * shift)) & ((UINT32_C(1) << (8 * size)) - 1);
                     uint64_t actual = load(target->config + dword + shift, size);
                     if (actual == expected || differing++)
@@ -139,11 +191,13 @@ static unsigned check_inside_writes(const struct target *target)
     if (actual != (line ^ 0xa5))
         MACHINE_REPORT(failures, "%s Interrupt Line reads 0x%02x after a word write of 0x%02x"
                        " at 3Ch", name, actual, line ^ 0xa5);
-    store(config + PCI_INTERRUPT_PIN, 2, ~load(config + PCI_INTERRUPT_PIN, 2));
-    actual = (uint8_t)load(config + PCI_INTERRUPT_LINE, 1);
-    if (actual != (line ^ 0xa5))
-        MACHINE_REPORT(failures, "%s Interrupt Line changed from 0x%02x to 0x%02x through a word"
-                       " write at 3Dh", name, line ^ 0xa5, actual);
+    if (issuable(PCI_INTERRUPT_PIN, 2)) {
+        store(config + PCI_INTERRUPT_PIN, 2, ~load(config + PCI_INTERRUPT_PIN, 2));
+        actual = (uint8_t)load(config + PCI_INTERRUPT_LINE, 1);
+        if (actual != (line ^ 0xa5))
+            MACHINE_REPORT(failures, "%s Interrupt Line changed from 0x%02x to 0x%02x through a"
+                           " word write at 3Dh", name, line ^ 0xa5, actual);
+    }
     store(config + PCI_INTERRUPT_LINE, 1, line);
     return failures;
 }
@@ -153,7 +207,8 @@ static void cross(const struct target *target)
     for (size_t w = 0; w < sizeof(windows) / sizeof(windows[0]); ++w)
         for (unsigned dword = windows[w].start; dword < windows[w].end; dword += 4)
             for (size_t i = 0; i < sizeof(crossing) / sizeof(crossing[0]); ++i)
-                if (dword + crossing[i].shift + crossing[i].size <= target->available)
+                if (dword + crossing[i].shift + crossing[i].size <= target->available &&
+                    issuable(dword + crossing[i].shift, crossing[i].size))
                     (void)load(target->config + dword + crossing[i].shift, crossing[i].size);
 }
 
@@ -161,7 +216,7 @@ static void cross_writes(const struct target *target)
 {
     for (size_t i = 0; i < sizeof(hostile_writes) / sizeof(hostile_writes[0]); ++i) {
         unsigned offset = hostile_writes[i].offset, size = hostile_writes[i].size;
-        if (offset + size <= target->available)
+        if (offset + size <= target->available && issuable(offset, size))
             store(target->config + offset, size, load(target->config + offset, size));
     }
 }
