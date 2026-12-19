@@ -21,6 +21,10 @@
 #define PCI_BASE_ADDRESS_0 0x10
 #define PCI_SUBSYSTEM_VENDOR_ID 0x2c
 #define PCI_SUBSYSTEM_ID 0x2e
+#define PCI_ROM_ADDRESS 0x30
+#define PCI_ROM_ADDRESS_TYPE1 0x38
+#define PCI_ROM_ENABLE 0x00000001u
+#define PCI_ROM_ADDRESS_MASK 0xfffff800u
 #define PCI_INTERRUPT_LINE 0x3c
 #define PCI_INTERRUPT_PIN 0x3d
 #define PCI_STATUS_INTERRUPT 0x0008
@@ -28,8 +32,15 @@
 #define PCI_STATUS_RSVDZ 0x0046
 #define PCI_STATUS_RW1C 0xf900
 #define PCI_CLASS_HOST_BRIDGE 0x0600
+#define PCI_CAP_ID_EXP 0x10
+#define PCI_EXT_CAP_OFFSET 0x100
 #define PCI_ECAM_BUS_SIZE (UINT64_C(1) << 20)
 #define PCI_ECAM_FUNCTION_SIZE 4096u
+
+/* PCI-compatible Configuration Mechanism, PCIe Base 6.4 section 7.2.1 */
+#define PCI_CONF1_ADDRESS_PORT 0xcf8
+#define PCI_CONF1_DATA_PORT 0xcfc
+#define PCI_CONF1_ENABLE 0x80000000u
 
 struct machine_function {
     char path[64];
@@ -61,6 +72,28 @@ int machine_ecam_map(struct machine_ecam *region, char *error, size_t error_size
 void machine_ecam_unmap(struct machine_ecam *region);
 volatile uint8_t *machine_ecam_config(const struct machine_ecam *region, unsigned bus,
                                       unsigned device, unsigned function);
+/* Map the 4 KiB ECAM page of one function. */
+int machine_ecam_function(const struct machine_function *function,
+                          struct rig_phys_mapping *mapping, char *error, size_t error_size);
+/* Return 1 when Interrupt Line at config holds a written value. The value is restored. */
+int machine_ecam_line_writable(volatile uint8_t *config);
+
+/* Return 1 and the offset of capability id, 0 when absent and -1 on error. */
+int machine_pci_capability(int fd, uint8_t id, uint8_t *offset, char *error, size_t error_size);
+
+/* CONFIG_ADDRESS value with the Enable bit for a register of a function. */
+uint32_t machine_conf1_address(unsigned bus, unsigned device, unsigned function,
+                               unsigned offset);
+/*
+ * Gain access to ports CF8h to CFFh. Return 1 when CONFIG_ADDRESS returns a
+ * DWORD written to it, 0 when the mechanism is absent and -1 on error.
+ */
+int machine_conf1_open(char *error, size_t error_size);
+uint32_t machine_conf1_read32(uint32_t address);
+void machine_conf1_write32(uint32_t address, uint32_t value);
+
+/* Pin the calling thread to one CPU. */
+int machine_pin_cpu(unsigned cpu, char *error, size_t error_size);
 
 struct machine_bar {
     unsigned index;
@@ -79,6 +112,9 @@ int machine_bar_write(int fd, const struct machine_bar *bar, uint64_t address,
 /* Program a new address with decode disabled, then restore the Command register. */
 int machine_bar_move(int fd, struct machine_bar *bar, uint64_t address,
                      char *error, size_t error_size);
+/* The same sequence through the ECAM page of the function, without the kernel. */
+void machine_ecam_bar_move(volatile uint8_t *config, const struct machine_bar *bar,
+                           uint64_t address);
 /*
  * Size bar with decode disabled and restore its registers and the Command
  * register. readback holds the low and high register values read after

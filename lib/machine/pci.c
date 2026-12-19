@@ -4,12 +4,14 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #if defined(__x86_64__)
 #include <cpuid.h>
+#include <sys/io.h>
 #endif
 #include "machine/acpi.h"
 #include "machine/pci.h"
@@ -180,6 +182,112 @@ volatile uint8_t *machine_ecam_config(const struct machine_ecam *region, unsigne
     return (volatile uint8_t *)region->mapping.base + offset;
 }
 
+int machine_ecam_function(const struct machine_function *function,
+                          struct rig_phys_mapping *mapping, char *error, size_t error_size)
+{
+    struct machine_ecam regions[16];
+    size_t count;
+    if (machine_ecam_regions(regions, sizeof(regions) / sizeof(regions[0]), &count,
+                             error, error_size) < 0)
+        return -1;
+    for (size_t i = 0; i < count; ++i) {
+        if (regions[i].segment != function->domain || function->bus < regions[i].start_bus ||
+            function->bus > regions[i].end_bus)
+            continue;
+        uint64_t address = regions[i].base + function->bus * PCI_ECAM_BUS_SIZE +
+                           ((uint64_t)function->device << 15) +
+                           ((uint64_t)function->function << 12);
+        if (rig_phys_map(mapping, address, PCI_ECAM_FUNCTION_SIZE) < 0) {
+            snprintf(error, error_size, "cannot map ECAM of %s at 0x%" PRIx64 ": %s",
+                     machine_pci_name(function), address, strerror(errno));
+            return -1;
+        }
+        return 0;
+    }
+    snprintf(error, error_size, "no MCFG allocation covers %s", machine_pci_name(function));
+    return -1;
+}
+
+int machine_ecam_line_writable(volatile uint8_t *config)
+{
+    uint8_t saved = rig_mmio_read8(config + PCI_INTERRUPT_LINE);
+    uint8_t probe = saved ^ 0x5a;
+    rig_mmio_write8(config + PCI_INTERRUPT_LINE, probe);
+    uint8_t actual = rig_mmio_read8(config + PCI_INTERRUPT_LINE);
+    rig_mmio_write8(config + PCI_INTERRUPT_LINE, saved);
+    return actual == probe;
+}
+
+int machine_pci_capability(int fd, uint8_t id, uint8_t *offset, char *error, size_t error_size)
+{
+    struct pci_cap_iterator iterator = {0};
+    uint8_t found;
+    int position;
+    while ((position = pci_cap_next(fd, &iterator, &found, error, error_size)) > 0) {
+        if (found == id) {
+            *offset = (uint8_t)position;
+            return 1;
+        }
+    }
+    return position < 0 ? -1 : 0;
+}
+
+uint32_t machine_conf1_address(unsigned bus, unsigned device, unsigned function,
+                               unsigned offset)
+{
+    return PCI_CONF1_ENABLE | (bus & 0xff) << 16 | (device & 0x1f) << 11 |
+           (function & 7) << 8 | (offset & 0xfc);
+}
+
+int machine_conf1_open(char *error, size_t error_size)
+{
+#if defined(__x86_64__)
+    if (ioperm(PCI_CONF1_ADDRESS_PORT, 8, 1) < 0) {
+        snprintf(error, error_size, "cannot access ports CF8h to CFFh: %s", strerror(errno));
+        return -1;
+    }
+    outl(PCI_CONF1_ENABLE, PCI_CONF1_ADDRESS_PORT);
+    return inl(PCI_CONF1_ADDRESS_PORT) == PCI_CONF1_ENABLE;
+#else
+    snprintf(error, error_size, "the PCI-compatible mechanism uses x86 I/O ports");
+    return -1;
+#endif
+}
+
+uint32_t machine_conf1_read32(uint32_t address)
+{
+#if defined(__x86_64__)
+    outl(address, PCI_CONF1_ADDRESS_PORT);
+    return inl(PCI_CONF1_DATA_PORT);
+#else
+    (void)address;
+    return UINT32_MAX;
+#endif
+}
+
+void machine_conf1_write32(uint32_t address, uint32_t value)
+{
+#if defined(__x86_64__)
+    outl(address, PCI_CONF1_ADDRESS_PORT);
+    outl(value, PCI_CONF1_DATA_PORT);
+#else
+    (void)address;
+    (void)value;
+#endif
+}
+
+int machine_pin_cpu(unsigned cpu, char *error, size_t error_size)
+{
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    CPU_SET(cpu, &set);
+    if (sched_setaffinity(0, sizeof(set), &set) < 0) {
+        snprintf(error, error_size, "cannot pin a thread to CPU %u: %s", cpu, strerror(errno));
+        return -1;
+    }
+    return 0;
+}
+
 int machine_bar_read(int fd, unsigned index, struct machine_bar *bar,
                      char *error, size_t error_size)
 {
@@ -257,6 +365,20 @@ int machine_bar_move(int fd, struct machine_bar *bar, uint64_t address,
         status = -1;
     }
     return status;
+}
+
+void machine_ecam_bar_move(volatile uint8_t *config, const struct machine_bar *bar,
+                           uint64_t address)
+{
+    uint16_t command = rig_mmio_read16(config + PCI_COMMAND);
+    uint16_t decode = bar->io ? PCI_COMMAND_IO : PCI_COMMAND_MEMORY;
+    rig_mmio_write16(config + PCI_COMMAND, (uint16_t)(command & ~decode));
+    rig_mmio_write32(config + PCI_BASE_ADDRESS_0 + 4 * bar->index,
+                     (uint32_t)address | bar->flags);
+    if (bar->is64)
+        rig_mmio_write32(config + PCI_BASE_ADDRESS_0 + 4 * (bar->index + 1),
+                         (uint32_t)(address >> 32));
+    rig_mmio_write16(config + PCI_COMMAND, command);
 }
 
 int machine_bar_size(int fd, const struct machine_bar *bar, uint32_t readback[2],
