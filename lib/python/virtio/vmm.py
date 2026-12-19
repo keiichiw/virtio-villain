@@ -329,7 +329,8 @@ class Qemu(VirtioBackend, launch.Qemu):
              if opts.get("boot_disk") else
              LaunchConfig(cpus=cpus, memory=mem, kernel=kernel,
                           initramfs=initramfs, cmdline=cmdline)),
-            cpu_model=(opts.get("cpu_model") or None) if arch != "aarch64" else None,
+            cpu_model=(opts.get("cpu_model") or None) if arch != "aarch64" else
+                      ("max" if accel == "tcg" else None),
             accel=accel, nographic=True, no_reboot=True,
             memory_max=_bump_maxmem(mem), memory_slots=2)
         if opts.get("boot_disk"):
@@ -455,9 +456,12 @@ class Qemu(VirtioBackend, launch.Qemu):
 class QemuMicrovm(VirtioBackend, launch.QemuMicrovm):
     """QEMU with virtio-mmio transport (microvm on x86_64, virt on aarch64)."""
     name = "qemu-mmio"
-    console_device = "ttyS0"
     mmio_transport = True
     supports_trace = True
+
+    def __init__(self, binary):
+        super().__init__(binary)
+        self.console_device = "ttyAMA0" if platform.machine() == "aarch64" else "ttyS0"
 
     def trace_args(self, opts):
         return self._qemu_trace_flags(opts)
@@ -468,6 +472,7 @@ class QemuMicrovm(VirtioBackend, launch.QemuMicrovm):
         machine = "virt" if platform.machine() == "aarch64" else "microvm,rtc=off"
         return self._qemu_launch_cmd(
             config, machine=machine, kvm=kvm, accel=accel,
+            cpu_model="max" if machine == "virt" and accel == "tcg" else None,
             platform_args=("-global", "virtio-mmio.force-legacy=false"),
             nographic=nographic, no_reboot=no_reboot)
 
@@ -479,8 +484,6 @@ class QemuMicrovm(VirtioBackend, launch.QemuMicrovm):
         qemu_fmt = fmt_map.get(ext, "raw")
         arch = platform.machine()
         accel = opts.get("accel", "kvm")
-        if arch == "aarch64":
-            self.console_device = "ttyAMA0"
         cmd = self.build_launch_cmd(
             LaunchConfig(cpus=1, memory=mem, kernel=kernel,
                          initramfs=initramfs, cmdline=cmdline),

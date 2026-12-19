@@ -1256,7 +1256,7 @@ def test_unit_qemu_aarch64_build_cmd_sets_machine():
     assert not any("virtio-pmem" in arg for arg in cmd)
 
 
-def test_unit_qemu_aarch64_tcg_omits_host_cpu():
+def test_unit_qemu_aarch64_tcg_selects_max_cpu():
     original = platform.machine
     try:
         platform.machine = lambda: "aarch64"
@@ -1267,7 +1267,7 @@ def test_unit_qemu_aarch64_tcg_omits_host_cpu():
         platform.machine = original
     assert cmd[cmd.index("-accel") + 1] == "tcg"
     assert cmd[cmd.index("-M") + 1] == "virt"
-    assert "-cpu" not in cmd
+    assert cmd[cmd.index("-cpu") + 1] == "max"
 
 
 # ---------------------------------------------------------------------------
@@ -2076,7 +2076,7 @@ def test_unit_mmio_selected_transport_uses_only_selected_vmm():
                     assert error.code == 0
             if explicit_qemu:
                 select.assert_called_once_with(MOCK_LINK)
-                boot.assert_called_once_with(backend, "/dev/null", RUN)
+                boot.assert_called_once_with(backend, "/dev/null", RUN, "kvm")
             else:
                 select.assert_not_called()
                 boot.assert_not_called()

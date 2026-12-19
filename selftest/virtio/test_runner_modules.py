@@ -160,6 +160,20 @@ class LaunchCommandTests(unittest.TestCase):
                 self.assertEqual("virtio-rtc-pci,packed=on" in command, has_rtc)
                 self.assertTrue(any(arg.startswith("virtio-blk-pci") for arg in command))
 
+    def test_qemu_mmio_uses_arm64_console_before_building_the_boot_probe(self):
+        from virtio import runner
+
+        with patch.object(vmm.platform, "machine", return_value="aarch64"), \
+             patch.object(runner, "_cached_probe", side_effect=lambda key, probe, **kw: probe()), \
+             patch.object(runner.process, "capture", return_value=subprocess.CompletedProcess(
+                 [], 0, b"[vv]\n", b"")) as capture:
+            backend = vmm.QemuMicrovm("/qemu")
+            self.assertTrue(runner._mmio_boots(backend, "/kernel", "/initramfs", "tcg"))
+        command = capture.call_args.args[0]
+        self.assertEqual(command[command.index("-append") + 1], "console=ttyAMA0 vv.test=list")
+        self.assertEqual(command[command.index("-cpu") + 1], "max")
+        self.assertEqual(command[command.index("-accel") + 1], "tcg")
+
     def test_qemu_network_iommu_is_opt_in(self):
         for options, enabled in (({}, False), ({"net_iommu": False}, False),
                                  ({"net_iommu": True}, True)):

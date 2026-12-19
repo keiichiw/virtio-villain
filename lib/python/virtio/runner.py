@@ -169,14 +169,14 @@ def _cached_probe(key, probe, decode=_probe_records, encode=_probe_payload):
     return cache.shared(_PROBE_CACHE_DIR, key, probe, decode, encode)
 
 
-def _mmio_boots(backend, kernel, initramfs):
+def _mmio_boots(backend, kernel, initramfs, accel="kvm"):
     def probe():
         with tempfile.TemporaryDirectory(prefix="vv-mmio-boot-") as directory:
             disk = os.path.join(directory, "disk.raw")
             images.create_raw(disk, DISK_SIZE)
             command = backend.build_cmd(
                 kernel, initramfs, disk,
-                f"console={backend.console_device} vv.test=list")
+                f"console={backend.console_device} vv.test=list", {"accel": accel})
             try:
                 result = process.capture(command, timeout=2)
                 return result.stdout
@@ -193,7 +193,7 @@ def _mmio_boots(backend, kernel, initramfs):
     try:
         return bool(_cached_probe(
             lambda: _probe_cache_key(
-                backend, kernel, initramfs, {"probe": "mmio-boot"}),
+                backend, kernel, initramfs, {"probe": "mmio-boot", "accel": accel}),
             probe, decode=ready, encode=lambda result: outcome.guest_marker(TAG).encode()))
     except (OSError, ValueError, RuntimeError) as error:
         print(f"Warning: MMIO boot probe cache unavailable: {error}. "
@@ -849,7 +849,7 @@ def main(argv=None):
             print("Note: this QEMU build does not provide virtio-rtc-pci.", file=human)
 
     if backend.name == "qemu-mmio" and mmio_tests:
-        probe_ok = _mmio_boots(backend, kernel, args.initramfs)
+        probe_ok = _mmio_boots(backend, kernel, args.initramfs, vm_opts.get("accel", "kvm"))
         if not probe_ok:
             reason = f"MMIO guest boot probe failed for {args.vmm}."
             print(f"Note: skipping MMIO tests. {reason}", file=human)
