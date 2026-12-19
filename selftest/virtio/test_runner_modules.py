@@ -252,6 +252,7 @@ class LaunchCommandTests(unittest.TestCase):
             "cpus": 1, "memory": "256M", "blk_queues": 8, "net_queues": 4,
             "pmem_path": "/pmem", "fs_socket": "/fs", "api_socket": "/api"}
         with patch.dict(os.environ, {"VV_CH_DEBUG": ""}), \
+             patch.object(vmm.platform, "machine", return_value="x86_64"), \
              patch.object(backend, "_next_cid", return_value=23):
             command = backend.build_cmd(
                 "/kernel", "/initramfs", "/disk.raw", "console=ttyS0", options)
