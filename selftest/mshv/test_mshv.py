@@ -4,6 +4,7 @@
 
 import errno
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
@@ -29,7 +30,8 @@ class AbiTests(unittest.TestCase):
                 self.assertEqual(prefixes[source.parent.name], source.stem[:2])
 
 
-@unittest.skipUnless(shutil.which("cc"), "C compiler required for fixture selftests")
+@unittest.skipUnless(platform.machine() == "x86_64" and shutil.which("cc"),
+                     "x86_64 C compiler required for fixture selftests")
 class FixtureTests(unittest.TestCase):
     def test_cleanup_success_and_injected_failures(self):
         with tempfile.TemporaryDirectory() as work:
