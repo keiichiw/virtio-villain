@@ -146,6 +146,20 @@ class ModuleTests(unittest.TestCase):
 
 
 class LaunchCommandTests(unittest.TestCase):
+    def test_qemu_probe_uses_exact_rtc_model_name_and_keeps_other_fixtures(self):
+        for models, has_rtc in (
+                (b'name "virtio-rtc-pci-extra", bus PCI\n', False),
+                (b'name "virtio-rtc-pci", bus PCI\n', True)):
+            with self.subTest(models=models), patch.object(
+                    vmm.process, "capture", return_value=subprocess.CompletedProcess(
+                        [], 0, models, b"")) as capture:
+                backend = vmm.Qemu("/qemu")
+                backend.probe_rtc_model()
+                command = backend.build_cmd("/kernel", "/initramfs", "/disk.raw", "")
+                capture.assert_called_once_with(["/qemu", "-device", "help"], timeout=5)
+                self.assertEqual("virtio-rtc-pci,packed=on" in command, has_rtc)
+                self.assertTrue(any(arg.startswith("virtio-blk-pci") for arg in command))
+
     def test_qemu_network_iommu_is_opt_in(self):
         for options, enabled in (({}, False), ({"net_iommu": False}, False),
                                  ({"net_iommu": True}, True)):

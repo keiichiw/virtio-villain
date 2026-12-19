@@ -840,6 +840,14 @@ def main(argv=None):
         except RuntimeError as error:
             sys.exit(str(error))
 
+    if tests and isinstance(backend, Qemu):
+        try:
+            backend.probe_rtc_model()
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            sys.exit(f"Cannot check QEMU device models: {error}")
+        if not backend.rtc_model_available:
+            print("Note: this QEMU build does not provide virtio-rtc-pci.", file=human)
+
     if backend.name == "qemu-mmio" and mmio_tests:
         probe_ok = _mmio_boots(backend, kernel, args.initramfs)
         if not probe_ok:

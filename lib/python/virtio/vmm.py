@@ -10,7 +10,7 @@ import re
 import sys
 import threading
 from typing import Optional
-from rig import artifacts, vmm as launch
+from rig import artifacts, process, vmm as launch
 from rig.vmm import LaunchConfig
 
 _SCRIPT_DIR = str(Path(__file__).resolve().parents[3])
@@ -253,9 +253,19 @@ class Qemu(VirtioBackend, launch.Qemu):
     supports_trace = True
     _cid_counter = 2  # start above reserved CIDs (0=hypervisor, 1=local, 2=host)
     _cid_lock = threading.Lock()
+    rtc_model_available = True
 
     def trace_args(self, opts):
         return self._qemu_trace_flags(opts)
+
+    def probe_rtc_model(self):
+        result = process.capture([self.binary, "-device", "help"], timeout=5)
+        if result.returncode:
+            detail = result.stderr.decode(errors="replace").strip()
+            raise RuntimeError(
+                f"{self.binary} -device help exited with status {result.returncode}: {detail}")
+        self.rtc_model_available = bool(
+            re.search(rb'^name "virtio-rtc-pci"(?=,|$)', result.stdout, re.MULTILINE))
 
     @classmethod
     def _next_cid(cls):
@@ -368,7 +378,7 @@ class Qemu(VirtioBackend, launch.Qemu):
                     "-device",
                     f"virtio-rng-pci-non-transitional,rng=rng0"
                     f",packed={packed_flag}"]
-        if want("rtc"):
+        if want("rtc") and self.rtc_model_available:
             cmd += ["-device", f"virtio-rtc-pci,packed={packed_flag}"]
         if want("sound") and not opts.get("vm_snapshot"):
             cmd += ["-device", "virtio-sound-pci,audiodev=snd0",
