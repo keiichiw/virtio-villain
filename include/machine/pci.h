@@ -86,7 +86,8 @@ uint32_t machine_conf1_address(unsigned bus, unsigned device, unsigned function,
                                unsigned offset);
 /*
  * Gain access to ports CF8h to CFFh. Return 1 when CONFIG_ADDRESS returns a
- * DWORD written to it, 0 when the mechanism is absent and -1 on error.
+ * DWORD written to it, 0 when the mechanism is absent, as on architectures
+ * without x86 I/O ports, and -1 on error.
  */
 int machine_conf1_open(char *error, size_t error_size);
 uint32_t machine_conf1_read32(uint32_t address);

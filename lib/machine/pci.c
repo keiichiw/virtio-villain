@@ -249,8 +249,9 @@ int machine_conf1_open(char *error, size_t error_size)
     outl(PCI_CONF1_ENABLE, PCI_CONF1_ADDRESS_PORT);
     return inl(PCI_CONF1_ADDRESS_PORT) == PCI_CONF1_ENABLE;
 #else
-    snprintf(error, error_size, "the PCI-compatible mechanism uses x86 I/O ports");
-    return -1;
+    (void)error;
+    (void)error_size;
+    return 0;
 #endif
 }
 
