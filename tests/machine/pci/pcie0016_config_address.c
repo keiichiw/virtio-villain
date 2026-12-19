@@ -14,11 +14,14 @@
  */
 #include <inttypes.h>
 #include <stdlib.h>
+#if defined(__x86_64__)
 #include <sys/io.h>
+#endif
 #include "machine/guest.h"
 #include "machine/pci.h"
 #include "rig/mmio.h"
 
+#if defined(__x86_64__)
 static const struct {
     unsigned short port;
     unsigned size;
@@ -110,9 +113,14 @@ static unsigned check_data_writes(const char *name, uint32_t address, volatile u
     return failures;
 }
 
+#endif
+
 static test_result_t config_address(void *context)
 {
     (void)context;
+#if !defined(__x86_64__)
+    TSKIP("the PCI-compatible Configuration Mechanism uses x86 I/O ports");
+#else
     char error[MACHINE_ERROR_SIZE];
     int available = machine_conf1_open(error, sizeof(error));
     if (available < 0)
@@ -160,6 +168,7 @@ static test_result_t config_address(void *context)
     rig_phys_unmap(&mapping);
     free(functions);
     return failures ? TEST_FAIL : TEST_PASS;
+#endif
 }
 
 REGISTER_MACHINE_TEST(PCIE0016, config_address,
