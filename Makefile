@@ -3,6 +3,9 @@
 .DEFAULT_GOAL := all
 TARGET ?= target
 CC = cc
+RIG_ARCH ?= $(if $(findstring aarch64,$(shell $(CC) -dumpmachine 2>/dev/null)),aarch64,x86_64)
+RIG_ARCH := $(RIG_ARCH)
+export RIG_ARCH
 CFLAGS ?= -static -O2 -Wall -Wextra -Werror
 LDFLAGS ?= -static
 STRIP ?= strip
@@ -220,12 +223,15 @@ clean-machine:
 
 .PHONY: machine machine-kernel selftest-machine lint-machine clean-machine
 
-all: virtio mshv tlfs machine
+ALL_ARCH_SUITES_x86_64 = mshv tlfs
+ALL_ARCH_SUITES_aarch64 =
+all: virtio $(ALL_ARCH_SUITES_$(RIG_ARCH)) machine
 selftest: $(SELFTESTS)
 lint: $(LINTS)
 clean: $(CLEANS)
 help:
-	@printf '%s\n' "all: Build all suites" "selftest: Run all host tests" \
+	@printf '%s\n' "all: Build suites supported by the compiler target" \
+	  "selftest: Run all host tests" \
 	  "lint: Lint all Python" "clean: Remove generated outputs" \
 	  "help: Show targets" $(HELP_LINES)
 	@printf '%s\n' \

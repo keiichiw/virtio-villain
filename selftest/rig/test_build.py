@@ -103,6 +103,23 @@ class BuildTests(unittest.TestCase):
             ["make", "--no-print-directory", "-C", str(self.root), *goals],
             text=True, capture_output=True, check=True, timeout=30, env=environment, **kwargs)
 
+    def test_all_selects_suites_for_the_compiler_architecture(self):
+        environment = dict(os.environ)
+        for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL"):
+            environment.pop(name, None)
+        for arch, included, excluded in (
+                ("aarch64", ("machine.build",), ("mshv.build", "tlfs.build")),
+                ("x86_64", ("machine.build", "mshv.build", "tlfs.build"), ())):
+            with self.subTest(arch=arch):
+                result = subprocess.run(
+                    ["make", "--no-print-directory", "-n", "-C", str(ROOT), "all",
+                     f"RIG_ARCH={arch}"], text=True, capture_output=True, check=True,
+                    timeout=30, env=environment)
+                for target in included:
+                    self.assertIn(target, result.stdout)
+                for target in excluded:
+                    self.assertNotIn(target, result.stdout)
+
     def test_make_goals_share_outputs_and_metadata(self):
         self.make("init")
         suite = self.load()
