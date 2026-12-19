@@ -31,7 +31,7 @@ The runner adds PCI functions with MSI-X tables to each VM, so that BAR tests ha
 | VMM | Functions |
 | --- | --- |
 | Cloud Hypervisor | virtio-rng on segment 0, a virtio-blk disk on segment 1 and pvpanic |
-| OpenVMM | virtio-blk, virtio-rng and NVMe behind three PCIe root ports |
+| OpenVMM | virtio-blk, virtio-rng and NVMe behind three PCIe root ports and a fourth root port with ACPI hotplug and no device |
 | QEMU | Q35 with virtio-blk on the root complex and virtio-rng and NVMe behind two PCIe root ports |
 
 On QEMU the virtio-rng function also loads a 2 KiB Expansion ROM that the runner writes into the test workspace.
