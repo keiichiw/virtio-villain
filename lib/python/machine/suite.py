@@ -21,6 +21,8 @@ CONTRACT = "machine-guest-v1"
 CPUS = 2
 MEMORY = "512M"
 DISK_SIZE = 1 << 20
+ROM_NAME = "rom.bin"
+ROM_SIZE = 2048
 
 
 def tests(root):
@@ -75,6 +77,14 @@ def cmdline(run_id, selected):
             f"{TAG}.run={run_id} {TAG}.tests={','.join(selected)}")
 
 
+def option_rom():
+    """Return an Expansion ROM image without a PCI Data Structure, which firmware skips."""
+    image = bytearray(i & 0xff for i in range(ROM_SIZE))
+    image[0:3] = bytes([0x55, 0xaa, ROM_SIZE // 512])
+    image[0x18:0x1a] = bytes(2)
+    return bytes(image)
+
+
 def launch_command(binary, kernel, initramfs, workspace, run_id, selected):
     """Return the VMM argv with the default topology of its backend."""
     vmm = backend(binary)
@@ -106,7 +116,7 @@ def launch_command(binary, kernel, initramfs, workspace, run_id, selected):
         "-blockdev", "driver=null-co,node-name=blk0,size=67108864,read-zeroes=on",
         "-blockdev", "driver=null-co,node-name=nvme0,size=67108864,read-zeroes=on",
         "-device", "virtio-blk-pci,drive=blk0",
-        "-device", "virtio-rng-pci,bus=rp0",
+        "-device", f"virtio-rng-pci,bus=rp0,romfile={Path(workspace) / ROM_NAME}",
         "-device", "nvme,drive=nvme0,serial=machine0,bus=rp1",
     ]
 
@@ -145,6 +155,8 @@ class Machine(Appliance):
         if isinstance(vmm, CloudHypervisor):
             with open(Path(args.workspace) / "disk.raw", "xb") as disk:
                 disk.truncate(DISK_SIZE)
+        elif isinstance(vmm, Qemu):
+            (Path(args.workspace) / ROM_NAME).write_bytes(option_rom())
         command = launch_command(args.vmm, args.kernel, args.initramfs, args.workspace,
                                  args.run_id, args.tests.split(","))
         print("Machine launch: " + shlex.join(command), flush=True)

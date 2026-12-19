@@ -52,6 +52,7 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(command[command.index("-M") + 1], "q35")
         self.assertEqual(command[command.index("-accel") + 1], "kvm")
         self.assertIn("nvme,drive=nvme0,serial=machine0,bus=rp1", command)
+        self.assertIn("virtio-rng-pci,bus=rp0,romfile=/work/rom.bin", command)
 
     def test_other_vmms_are_rejected(self):
         with self.assertRaisesRegex(RuntimeError, "Cloud Hypervisor, OpenVMM or QEMU"):
@@ -72,6 +73,16 @@ class ExecuteTests(unittest.TestCase):
             disk = Path(work) / "disk.raw"
             self.assertEqual(disk.stat().st_size, suite.DISK_SIZE)
             self.assertEqual(execvp.call_args.args[0], "/vmm/cloud-hypervisor")
+
+    def test_qemu_rom_exists_before_the_vmm_replaces_the_launcher(self):
+        with tempfile.TemporaryDirectory() as work, \
+             patch.object(suite.os, "execvp", side_effect=SystemExit(0)), patch("sys.stdout"):
+            with self.assertRaises(SystemExit):
+                suite.create().execute(self.arguments("/usr/bin/qemu-system-x86_64", work))
+            image = (Path(work) / suite.ROM_NAME).read_bytes()
+            self.assertEqual(len(image), suite.ROM_SIZE)
+            self.assertEqual(image[:3], bytes([0x55, 0xaa, suite.ROM_SIZE // 512]))
+            self.assertEqual(image[0x18:0x1a], bytes(2))
 
     def test_openvmm_keeps_its_console_input_open(self):
         with tempfile.TemporaryDirectory() as work, \
