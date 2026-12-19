@@ -607,15 +607,18 @@ class OpenVmm(VirtioBackend, launch.OpenVmm):
         if want("p9") and p9_sharedir:
             ports.append("p9")
 
-        # KVM/aarch64 does not provide SynIC, so enabling HV#1 would make
-        # OpenVMM create a VMBus instance that cannot start.
+        arm64 = platform.machine() == "aarch64"
+        if arm64 and not opts.get("boot_disk"):
+            # OpenVMM enables kernel debug output, which can split verdict lines.
+            cmdline = f"{cmdline} quiet" if cmdline else "quiet"
+        # ARM64 KVM has no SynIC to support VMBus.
         cmd = self.build_launch_cmd(
             (LaunchConfig(cpus=cpus, memory=mem, firmware=opts["firmware"],
                           boot_disk=opts["boot_disk"])
              if opts.get("boot_disk") else
              LaunchConfig(cpus=cpus, memory=mem, kernel=kernel,
                           initramfs=initramfs, cmdline=cmdline)),
-            hypervisor=opts.get("accel", "kvm"), hyperv=platform.machine() != "aarch64",
+            hypervisor=opts.get("accel", "kvm"), hyperv=not arm64,
             single_process=True, serial="console",
             # The guest ends fuzz and probe runs by powering off or rebooting.
             exit_on_guest_end=exit_on_end)

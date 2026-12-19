@@ -239,6 +239,13 @@ class LaunchCommandTests(unittest.TestCase):
                     "/kernel", "/initramfs", "/disk.raw", cmdline, {"fuzz_device": "rng"})
                 self.assertEqual(command[command.index("--cmdline") + 1], cmdline)
 
+    def test_openvmm_arm64_quiets_kernel_output_without_losing_test_options(self):
+        with patch.object(vmm.platform, "machine", return_value="aarch64"):
+            command = vmm.OpenVmm("/vmm").build_cmd(
+                "/kernel", "/initramfs", "/disk.raw", "console=ttyAMA0 vv.test=PCI0103",
+                {"fuzz_device": "blk"})
+        self.assertEqual(command[command.index("-c") + 1], "console=ttyAMA0 vv.test=PCI0103 quiet")
+
     def test_virtio_builder_preserves_queue_limits_and_fixture_configuration(self):
         backend = vmm.CloudHypervisor("/vmm")
         options = {
