@@ -37,6 +37,9 @@ LINUX_BOOT_FLAG_OFFSET = 0x1FE
 LINUX_BOOT_FLAG = b"\x55\xaa"
 LINUX_SETUP_SIGNATURE_OFFSET = 0x202
 LINUX_SETUP_SIGNATURE = b"HdrS"
+ARM64_IMAGE_HEADER_SIZE = 0x40
+ARM64_IMAGE_MAGIC_OFFSET = 0x38
+ARM64_IMAGE_MAGIC = 0x644D5241
 NEWC_HEADER_SIZE = 110
 VALIDATION_CHUNK_SIZE = 64 * 1024
 
@@ -137,6 +140,13 @@ def validate_bzimage(stream, size):
                     len(LINUX_SETUP_SIGNATURE), "bzImage setup signature")
     if boot_flag != LINUX_BOOT_FLAG or setup != LINUX_SETUP_SIGNATURE:
         raise ValueError("Expected x86 bzImage boot flag and HdrS signature, not vmlinux ELF")
+
+
+def validate_arm64_image(stream, size):
+    header = read_at(stream, 0, ARM64_IMAGE_HEADER_SIZE, "ARM64 Image header")
+    magic = struct.unpack_from("<I", header, ARM64_IMAGE_MAGIC_OFFSET)[0]
+    if magic != ARM64_IMAGE_MAGIC:
+        raise ValueError(f"Expected ARM64 Image magic 0x{ARM64_IMAGE_MAGIC:x}, got 0x{magic:x}")
 
 
 def validate_initramfs(stream, size):

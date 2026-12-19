@@ -22,7 +22,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib/python"))
 from rig import artifacts, boot, images  # noqa: E402
 from rig.artifacts import sha256  # noqa: E402
-from rig.formats import validate_pe  # noqa: E402
+from rig.formats import validate_arm64_image, validate_pe  # noqa: E402
 from rig.initramfs import archive as initramfs_archive  # noqa: E402
 
 CMDLINE = "console=ttyS0 rdinit=/init ex.shutdown=host ex.config=smbios"
@@ -123,6 +123,20 @@ class GrubTests(unittest.TestCase):
                 boot.grub_config(text, title=TITLE)
         with self.assertRaises(ValueError):
             boot.grub_config("valid", title="it's")
+
+
+class KernelImageTests(unittest.TestCase):
+    def test_validate_arm64_image_header(self):
+        image = bytearray(0x40)
+        struct.pack_into("<I", image, 0x38, 0x644D5241)
+        validate_arm64_image(io.BytesIO(image), len(image))
+
+    def test_reject_truncated_or_non_arm64_image(self):
+        with self.assertRaisesRegex(ValueError, "Truncated ARM64 Image header"):
+            validate_arm64_image(io.BytesIO(b"\0" * 0x3f), 0x3f)
+        image = bytearray(0x40)
+        with self.assertRaisesRegex(ValueError, "Expected ARM64 Image magic"):
+            validate_arm64_image(io.BytesIO(image), len(image))
 
 
 @patch.object(boot.shutil, "which", return_value="/tool")
