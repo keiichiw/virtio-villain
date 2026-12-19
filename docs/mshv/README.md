@@ -342,7 +342,7 @@ do not establish the required parent partition privileges.
 Console mode runs one VM at a time regardless of `--jobs`.
 Use `./run mshv --help` for all options.
 
-Reports, console logs and launch metadata are retained under `target/mshv/results/TIMESTAMP-ID/` by default. `--build-dir` changes the build root and default results location. `--output` selects an explicit new directory instead. `results.json` includes individual verdicts, image hashes, launch arguments and artifact paths. Failed runs also retain diagnostics. Shared boot images remain under the build root.
+Reports, console logs and launch metadata are retained under `target/mshv/results/TIMESTAMP-ID/` by default. `--build-dir` changes the build root and default results location. `--output` selects an explicit new directory instead. `results.json` includes individual [test verdicts](../test-results.md), image hashes, launch arguments and artifact paths. Failed runs also retain diagnostics. Shared boot images remain under the build root.
 
 No external recovery control is supplied by this repository. The control
 must survive a hang of the outer host, not merely terminate the VMM.

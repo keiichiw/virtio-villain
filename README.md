@@ -15,14 +15,14 @@ The Virtio suite has found bugs in Cloud Hypervisor, QEMU and OpenVMM. They are 
 
 ## Quick start
 
-The Virtio suite is the easiest one to try. It needs a Linux host with access to `/dev/kvm`, Python 3.11 or newer and a VMM. QEMU from your distribution is enough to start. The build also needs a C compiler that can link static binaries. [Dependencies](docs/virtio/README.md#dependencies) lists everything.
+This example runs on Linux with QEMU and access to `/dev/kvm`. The runner requires Python 3.11 or newer. The build requires a C compiler that can link static binaries. See [Virtio dependencies](docs/virtio/README.md#dependencies) for the full list.
 
 ```sh
 make virtio
 ./run virtio --vmm /usr/bin/qemu-system-x86_64 B0001
 ```
 
-The first run downloads a guest kernel. Each test prints a verdict. PASS and REJECT are acceptable outcomes. [Test results](docs/virtio/README.md#test-results) explains all verdicts. Omit the test ID to run all tests and add `-j 8` to run eight VMs in parallel.
+The first run downloads a guest kernel. Omit the test ID to run all tests or add `-j 8` to run up to eight VMs in parallel. See [Test results](docs/test-results.md) for verdicts.
 
 ## Tools
 

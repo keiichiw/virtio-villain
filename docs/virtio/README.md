@@ -245,31 +245,12 @@ ELF64 binary and does not require the `cpio` or `gzip` commands.
 
 ## Test Results
 
-Each test reports one of five outcomes:
+See [Test results](../test-results.md) for the common verdicts. Virtio also reports:
 
-- **PASS** - the device consumed the request and advanced the used ring.
-  For malformed inputs this means the VMM processed it without crashing
-- **FAIL** - the device did something detectably wrong. Only emitted by
-  tests that carry custom validation logic
-- **REJECT** - the device correctly stayed silent and did not advance
-  the used ring but remains alive and responsive. The ideal outcome
-  for invalid inputs that should be silently dropped
-- **WEDGED** - the device stopped responding and is no longer healthy.
-  device_status reports DEVICE_NEEDS_RESET or zero, or subsequent
-  well formed requests are ignored. Typically the VMM queue worker
-  thread died in response to the malformed input. Recovery requires
-  tearing the device down and re creating it via driver unbind and
-  rebind, or hot unplug and replug. A plain virtio reset through
-  device_status is not guaranteed to resurrect a thread that has
-  already exited
-- **SKIP** - the required device is not present or a precondition
-  cannot be met, for example packed queues not offered
+- **REJECT** means the device did not consume the request or advance the used ring but remained responsive. This is acceptable for input the device should ignore.
+- **WEDGED** means the test stopped making progress or the guest did not report a verdict. If a device reset does not restore a wedged device, try unbinding and rebinding the driver or removing and reinserting the device.
 
-PASS and REJECT are acceptable outcomes. WEDGED indicates the VMM
-handled the violation ungracefully and the device is unusable from
-that point on without operator intervention. FAIL indicates a VMM bug
-such as a crash or core dump. The `run` script exits nonzero if
-there are any FAILs or WEDGEDs.
+When a test expects the device to consume a request, `PASS` means the request completed and advanced the used ring. `FAIL`, `WEDGED` and `XPASS` fail the run.
 
 For tests marked as expected failures, FAIL and WEDGED become XFAIL. PASS becomes XPASS and fails the run. REJECT and SKIP keep their original verdicts.
 

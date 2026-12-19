@@ -44,7 +44,7 @@ Use `./run machine --list` for all IDs and their specification references. Omitt
 
 BAR tests use driverless functions with an MSI-X table in a memory BAR. The guest writes the Message Data of table entry 0 through `/dev/mem` and reads it back to find where a BAR decodes. This needs no device protocol. A test reports SKIP when the VM offers no such function.
 
-A test fails when the VMM exits, the guest kernel panics or the deadline expires before the test reports its verdict. Reports and console logs are kept under `target/machine/appliance/results/TIMESTAMP-ID/` unless `--output` selects another new directory.
+A test fails when the VMM exits, the guest kernel panics or the deadline expires before the test reports its [verdict](../test-results.md). Reports and console logs are kept under `target/machine/appliance/results/TIMESTAMP-ID/` unless `--output` selects another new directory.
 
 ## Host checks
 
