@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -18,14 +19,15 @@ PREFIXES = {"acpi": "ACPI", "pci": "PCIE"}
 
 
 class LaunchTests(unittest.TestCase):
-    def launch(self, binary, workspace=Path("/work")):
+    def launch(self, binary, workspace=Path("/work"), *, firmware=None):
         return launch_command(binary, Path("/guest/bzImage"), Path("/guest/initramfs"),
-                              workspace, "token-1-PCIE0002", ["PCIE0002"])
+                              workspace, "token-1-PCIE0002", ["PCIE0002"], firmware=firmware)
 
     def assert_cmdline(self, command):
         cmdline = next(word for word in command if "rdinit=/init" in word).split()
+        console = "ttyAMA0" if suite.machine_arch() == "aarch64" else "ttyS0"
         for option in ("machine.shutdown=host", "machine.run=token-1-PCIE0002",
-                       "machine.tests=PCIE0002", "console=ttyS0,115200"):
+                       "machine.tests=PCIE0002", f"console={console},115200"):
             self.assertIn(option, cmdline)
 
     def test_cloud_hypervisor_spreads_devices_over_two_segments(self):
@@ -47,12 +49,33 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(command[command.index("--guest-shutdown-action") + 1], "exit")
 
     def test_qemu_uses_q35_with_root_ports(self):
-        command = self.launch("/usr/bin/qemu-system-x86_64")
-        self.assert_cmdline(command)
+        with patch.object(suite.platform, "machine", return_value="x86_64"):
+            command = self.launch("/usr/bin/qemu-system-x86_64")
+            self.assert_cmdline(command)
         self.assertEqual(command[command.index("-M") + 1], "q35")
         self.assertEqual(command[command.index("-accel") + 1], "kvm")
         self.assertIn("nvme,drive=nvme0,serial=machine0,bus=rp1", command)
         self.assertIn("virtio-rng-pci,bus=rp0,romfile=/work/rom.bin", command)
+
+    def test_arm64_cloud_hypervisor_uses_pl011_console(self):
+        with patch.object(suite.platform, "machine", return_value="aarch64"):
+            command = self.launch("/vmm/cloud-hypervisor")
+        cmdline = next(word for word in command if "rdinit=/init" in word)
+        self.assertIn("console=ttyAMA0,115200", cmdline)
+
+    def test_arm64_openvmm_uses_pl011_console(self):
+        with patch.object(suite.platform, "machine", return_value="aarch64"):
+            command = self.launch("/vmm/openvmm")
+        cmdline = next(word for word in command if "rdinit=/init" in word)
+        self.assertIn("console=ttyAMA0,115200", cmdline)
+
+    def test_arm64_qemu_exposes_acpi_with_firmware(self):
+        with patch.object(suite.platform, "machine", return_value="aarch64"):
+            command = self.launch("/usr/bin/qemu-system-aarch64", firmware=Path("/guest/efi.fd"))
+            self.assert_cmdline(command)
+        self.assertEqual(command[command.index("-M") + 1], "virt,acpi=on,gic-version=host")
+        self.assertEqual(command[command.index("-bios") + 1], "/guest/efi.fd")
+        self.assertEqual(command[command.index("-kernel") + 1], "/guest/bzImage")
 
     def test_other_vmms_are_rejected(self):
         with self.assertRaisesRegex(RuntimeError, "Cloud Hypervisor, OpenVMM or QEMU"):
@@ -76,6 +99,7 @@ class ExecuteTests(unittest.TestCase):
 
     def test_qemu_rom_exists_before_the_vmm_replaces_the_launcher(self):
         with tempfile.TemporaryDirectory() as work, \
+             patch.object(suite.platform, "machine", return_value="x86_64"), \
              patch.object(suite.os, "execvp", side_effect=SystemExit(0)), patch("sys.stdout"):
             with self.assertRaises(SystemExit):
                 suite.create().execute(self.arguments("/usr/bin/qemu-system-x86_64", work))
@@ -95,6 +119,29 @@ class ExecuteTests(unittest.TestCase):
             self.assertIs(spawn.call_args.kwargs["stdin"], subprocess.PIPE)
             self.assertFalse((Path(work) / "disk.raw").exists())
 
+    def test_arm64_qemu_preflight_requires_firmware(self):
+        args = SimpleNamespace(vmm="/usr/bin/qemu-system-aarch64", firmware=None,
+                               kernel=Path("/guest/Image"), initramfs=Path("/guest/initramfs"))
+        with patch.object(suite, "machine_arch", return_value="aarch64"), \
+             patch.object(suite, "executable"), \
+             patch.object(suite, "QEMU_ARM64_FIRMWARE", ()), \
+             self.assertRaisesRegex(RuntimeError, "needs UEFI firmware to expose ACPI"):
+            suite.create().preflight(args)
+
+    def test_arm64_qemu_validates_firmware_before_forwarding_it(self):
+        firmware = Path("/guest/efi.fd")
+        args = SimpleNamespace(
+            vmm="/usr/bin/qemu-system-aarch64", firmware=firmware, kernel=Path("/guest/Image"),
+            initramfs=Path("/guest/initramfs"), workspace=Path("/work"))
+        machine = suite.create()
+        with patch.object(suite, "machine_arch", return_value="aarch64"), \
+             patch.object(suite, "executable"), \
+             patch.object(suite, "check_files", return_value=[]) as check:
+            machine.preflight(args)
+        self.assertIn(("UEFI firmware", firmware, suite.validate_firmware), check.call_args.args[0])
+        launch = machine.build_command(args, ["ACPI0001"], "token")
+        self.assertEqual(launch[launch.index("--firmware") + 1], str(firmware))
+
 
 class CatalogTests(unittest.TestCase):
     def test_ids_follow_their_category_and_file_names(self):
@@ -111,6 +158,27 @@ class CatalogTests(unittest.TestCase):
     def test_build_compiles_every_test(self):
         sources = suite.build(ROOT).sources(ROOT)
         self.assertTrue(set(TESTS) <= set(sources))
+
+    def test_arm64_kernel_build_selects_image_artifact(self):
+        context = type("Context", (), {
+            "root": ROOT,
+            "target": ROOT / "target/machine-test",
+            "variables": {},
+            "build_kernel": lambda self, arguments, **options: (arguments, options),
+        })()
+        with patch.object(suite, "machine_arch", return_value="aarch64"):
+            arguments, options = suite.machine_kernel(context)
+        self.assertIn("aarch64", arguments)
+        self.assertEqual(options, {"expected_arch": "aarch64", "image": "Image"})
+
+    def test_arm64_kernel_profile_uses_shared_machine_fragments(self):
+        from rig import kernel
+
+        _, configs = kernel.profile("aarch64", ROOT / "kernel/machine")
+        values = kernel.config_values(kernel.merge_configs(configs))
+        self.assertEqual(values["CONFIG_ARM64"], "y")
+        self.assertEqual(values["CONFIG_ACPI"], "y")
+        self.assertEqual(values["CONFIG_PCI"], "y")
 
 
 @unittest.skipUnless(shutil.which("cc"), "C compiler required")
