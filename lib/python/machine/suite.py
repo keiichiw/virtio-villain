@@ -162,7 +162,7 @@ def create():
     return Machine(name="Machine", contract=CONTRACT, binary=context.binary,
                    initramfs=context.initramfs, build_spec=spec, tag=TAG,
                    protocol_prefix=PROTOCOL_PREFIX, host_shutdown=True,
-                   fail_interrupted_test=True,
+                   fail_interrupted_test=True, allow_guest_skips=True,
                    kernel_build_hint="Build it with make machine-kernel.")
 
 
