@@ -93,7 +93,9 @@ def launch_command(binary, kernel, initramfs, workspace, run_id, selected):
     if isinstance(vmm, OpenVmm):
         command = vmm.build_launch_cmd(config, serial="console", exit_on_guest_end=True)
         command += ["--pcie-root-complex", "rc0"]
-        for port in ("p0", "p1", "p2"):
+        # OpenVMM needs an empty ACPI hotplug port at boot. ACPI hotplug keeps
+        # pciehp off the slot that the slot tests drive.
+        for port in ("p0", "p1", "p2", "p3,hotplug=acpi"):
             command += ["--pcie-root-port", f"rc0:{port}"]
         return command + [
             "--virtio-blk", "mem:64M,pcie_port=p0",

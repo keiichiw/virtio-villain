@@ -40,7 +40,7 @@ class LaunchTests(unittest.TestCase):
         command = self.launch("/vmm/openvmm")
         self.assert_cmdline(command)
         ports = [command[i + 1] for i, word in enumerate(command) if word == "--pcie-root-port"]
-        self.assertEqual(ports, ["rc0:p0", "rc0:p1", "rc0:p2"])
+        self.assertEqual(ports, ["rc0:p0", "rc0:p1", "rc0:p2", "rc0:p3,hotplug=acpi"])
         self.assertIn("mem:64M,pcie_port=p0", command)
         self.assertEqual(command[command.index("--virtio-rng-pcie-port") + 1], "p1")
         self.assertIn("id=nvme0,pcie_port=p2", command)
