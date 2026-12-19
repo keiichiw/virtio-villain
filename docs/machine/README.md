@@ -1,6 +1,6 @@
 # Machine
 
-The Machine suite tests the platform that a VMM emulates around its devices. It checks ACPI tables, PCI Express configuration space, ECAM and BAR decoding against ACPI 6.6, the PCI Express Base Specification 6.4 and the PCI Firmware Specification 3.3. It boots x86_64 guests on Cloud Hypervisor, OpenVMM and QEMU with KVM.
+The Machine suite tests the platform that a VMM emulates around its devices. It checks ACPI tables, PCI Express configuration space, ECAM and BAR decoding against ACPI 6.6, the PCI Express Base Specification 6.4 and the PCI Firmware Specification 3.3. It boots x86_64 and ARM64 guests on Cloud Hypervisor, OpenVMM and QEMU with KVM.
 
 ```sh
 make machine
@@ -8,20 +8,22 @@ make machine-kernel
 ./run machine --vmm /path/to/cloud-hypervisor
 ./run machine --vmm /path/to/openvmm
 ./run machine --vmm /usr/bin/qemu-system-x86_64
+./run machine --vmm /usr/bin/qemu-system-aarch64 --firmware /path/to/QEMU_EFI.fd
 ```
 
-The runner identifies the VMM from the executable name. Without `--vmm` it uses `cloud-hypervisor` from `PATH`. Each test boots a fresh VM through direct kernel boot.
+The runner identifies the VMM from the executable name. Without `--vmm` it uses `cloud-hypervisor` from `PATH`. Each test boots a fresh VM. On ARM64, QEMU needs UEFI firmware to provide ACPI even when the kernel and initramfs are passed directly. The runner looks for `/usr/share/qemu-efi-aarch64/QEMU_EFI.fd` and then `/usr/share/AAVMF/AAVMF_CODE.fd`. Use `--firmware` to override those paths.
 
 ## Kernel
 
 `make machine-kernel` builds the profile in `kernel/machine`. `KERNEL_CONFIGS` adds config files and `KERNEL_ARGS` passes options to the [Rig kernel builder](../rig/kernel.md).
 
-Use `--kernel` to select another x86_64 `bzImage`. It must meet these requirements.
+Use `--kernel` to select another kernel image for the host architecture, either x86_64 `bzImage` or ARM64 `Image`. It must meet these requirements.
 
 - ACPI and PCI Express support with ECAM.
 - `/dev/mem` with `CONFIG_STRICT_DEVMEM` disabled. Tests read tables and program BARs through it.
-- `CONFIG_X86_IOPL_IOPERM=y`. Tests write whole DWORDs to port CF8h, which `/dev/port` cannot do.
+- x86_64 kernels need `CONFIG_X86_IOPL_IOPERM=y`. Tests write whole DWORDs to port CF8h, which `/dev/port` cannot do.
 - `CONFIG_SERIAL_8250_PNP=y` for Cloud Hypervisor. Its hardware reduced ACPI platform provides the UART interrupt only through ACPI.
+- ARM64 kernels need PL011 console support. x86_64 kernels use the 8250 console.
 - No virtio or NVMe drivers, so the test functions stay unbound.
 
 ## VMM topologies
@@ -32,7 +34,7 @@ The runner adds PCI functions with MSI-X tables to each VM, so that BAR tests ha
 | --- | --- |
 | Cloud Hypervisor | virtio-rng on segment 0, a virtio-blk disk on segment 1 and pvpanic |
 | OpenVMM | virtio-blk, virtio-rng and NVMe behind three PCIe root ports and a fourth root port with ACPI hotplug and no device |
-| QEMU | Q35 with virtio-blk on the root complex and virtio-rng and NVMe behind two PCIe root ports |
+| QEMU | Q35 on x86_64 or `virt` on ARM64, with virtio-blk on the root complex and virtio-rng and NVMe behind two PCIe root ports |
 
 On QEMU the virtio-rng function also loads a 2 KiB Expansion ROM that the runner writes into the test workspace.
 

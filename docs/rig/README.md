@@ -20,6 +20,8 @@ Rig is the shared library for virtualization test appliances in this repository.
 
 C code compiles with `-I include`. The Python path is `lib/python`.
 
+The default `make all` builds Virtio and Machine on ARM64. The MSHV and TLFS appliances currently require x86_64. `make selftest` still runs portable host checks from all suites. Set `RIG_ARCH` when the compiler target cannot be inferred from `CC`.
+
 Entry points call `rig.suite.main(mode, argv)`. Rig discovers packages immediately under `lib/python` that contain `suite.py`. Each package defines `TAG` and `PROTOCOL_PREFIX`. Its suite module supplies `run`, `fuzz`, `perf` or `kernel` functions with the signature `mode(context, argv)`. Only suites implementing the requested mode appear in entry point help.
 
 The context provides `root`, `name`, `mode` and `target`. Output defaults to `target/NAME` beneath the repository root. `TARGET` overrides the output root. Entry points do not change the working directory.
@@ -50,7 +52,7 @@ The root entry points put `lib/python` first on the import path. `rig.LIBRARY` i
 | `rig.initramfs` | Reproducible packaging of a static executable as `/init` |
 | `rig.vmm` | Portable VMM launch arguments for direct kernel and UEFI firmware boot |
 | `rig.boot` | UEFI boot disks, GRUB kernel loading and firmware acquisition |
-| `rig.formats` | Checks for bzImage, newc initramfs, UEFI firmware and PE images |
+| `rig.formats` | Checks for x86 bzImage, ARM64 Image, newc initramfs, UEFI firmware and PE images |
 | `rig.process` | Supervised process launch, separate stream capture, deadline watching and termination |
 | `rig.supervision` | Guest verdict streams, batch deadlines, terminal control and concurrent host actions |
 | `rig.console` | Console following, terminal handling and stream merging |

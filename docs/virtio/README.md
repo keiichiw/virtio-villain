@@ -42,8 +42,12 @@ multiple VMMs and comparing outcomes.
 ## Target VMMs
 
 Cloud Hypervisor, QEMU, and OpenVMM are supported today, all as PCI
-hosts. QEMU is also driven in microvm mode for the MMIO transport
-tests. OpenVMM places every virtio
+hosts. QEMU runs MMIO tests on `microvm` for x86-64 and `virt` for ARM64.
+On ARM64, use `--kernel` with an ARM64 `Image` for direct boot. QEMU
+supports KVM and TCG on both transports. QEMU builds without
+`virtio-rtc-pci` can still run other PCI tests.
+
+OpenVMM places every virtio
 device, including vsock, on a native PCIe root port. The vsock tests
 need an OpenVMM built with the PCIe vsock bus selector
 `--virtio-vsock-bus pcie`. The framework is VMM agnostic and any VMM
