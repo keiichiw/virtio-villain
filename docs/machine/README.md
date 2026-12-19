@@ -20,6 +20,7 @@ Use `--kernel` to select another x86_64 `bzImage`. It must meet these requiremen
 
 - ACPI and PCI Express support with ECAM.
 - `/dev/mem` with `CONFIG_STRICT_DEVMEM` disabled. Tests read tables and program BARs through it.
+- `CONFIG_X86_IOPL_IOPERM=y`. Tests write whole DWORDs to port CF8h, which `/dev/port` cannot do.
 - `CONFIG_SERIAL_8250_PNP=y` for Cloud Hypervisor. Its hardware reduced ACPI platform provides the UART interrupt only through ACPI.
 - No virtio or NVMe drivers, so the test functions stay unbound.
 
@@ -32,6 +33,8 @@ The runner adds PCI functions with MSI-X tables to each VM, so that BAR tests ha
 | Cloud Hypervisor | virtio-rng on segment 0, a virtio-blk disk on segment 1 and pvpanic |
 | OpenVMM | virtio-blk, virtio-rng and NVMe behind three PCIe root ports |
 | QEMU | Q35 with virtio-blk on the root complex and virtio-rng and NVMe behind two PCIe root ports |
+
+On QEMU the virtio-rng function also loads a 2 KiB Expansion ROM that the runner writes into the test workspace.
 
 ## Running tests
 
