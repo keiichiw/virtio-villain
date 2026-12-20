@@ -15,16 +15,12 @@
  * error when the guest reads a target that nothing decodes. The test
  * accepts that outcome.
  */
-#include <errno.h>
 #include <inttypes.h>
-#include <setjmp.h>
-#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include "machine/acpi.h"
 #include "machine/guest.h"
 #include "machine/pci.h"
-#include "rig/mmio.h"
 #include "rig/util.h"
 
 #define MAX_REGIONS 16
@@ -45,36 +41,6 @@ struct placement {
     uint8_t *page;
     uint64_t page_address;
 };
-
-static sigjmp_buf bus_error;
-
-static void on_bus_error(int signal)
-{
-    (void)signal;
-    siglongjmp(bus_error, 1);
-}
-
-/* Read a target. A bus error means that nothing decodes it, which is allowed. */
-static int target_read(uint64_t address, char *error, size_t error_size)
-{
-    struct rig_phys_mapping mapping;
-    struct sigaction action = {.sa_handler = on_bus_error}, previous;
-    sigemptyset(&action.sa_mask);
-    if (rig_phys_map(&mapping, address, sizeof(uint32_t)) < 0) {
-        snprintf(error, error_size, "cannot map 0x%" PRIx64 ": %s", address, strerror(errno));
-        return -1;
-    }
-    if (sigaction(SIGBUS, &action, &previous) < 0) {
-        snprintf(error, error_size, "cannot handle SIGBUS: %s", strerror(errno));
-        rig_phys_unmap(&mapping);
-        return -1;
-    }
-    if (!sigsetjmp(bus_error, 1))
-        (void)rig_mmio_read32(mapping.base);
-    sigaction(SIGBUS, &previous, NULL);
-    rig_phys_unmap(&mapping);
-    return 0;
-}
 
 static void fill(uint8_t *page)
 {
@@ -180,8 +146,10 @@ static int check_probe(const struct placement *placement, struct machine_probe *
             MACHINE_REPORT(failures, "%s BAR %u reads 0x%" PRIx64 " after %s at 0x%" PRIx64,
                            name, bar.index, after.address, step, target->address);
         }
+        uint32_t ignored;
         if (target->readable &&
-            target_read(machine_probe_register(probe, target->address), error, error_size) < 0)
+            machine_phys_try_read32(machine_probe_register(probe, target->address), &ignored,
+                                    error, error_size) < 0)
             return -1;
         if (!intact(placement->page))
             MACHINE_REPORT(failures, "%s BAR %u changed guest RAM during %s at 0x%" PRIx64,
