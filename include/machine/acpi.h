@@ -68,4 +68,45 @@ struct machine_madt_addresses {
 int machine_madt_addresses(struct machine_madt_addresses *addresses,
                            char *error, size_t error_size);
 
+/* ACPI 6.6 section 5.2.3.2 Generic Address Structure */
+struct acpi_gas {
+    uint8_t space;
+    uint8_t bit_width;
+    uint8_t bit_offset;
+    uint8_t access_size;
+    uint64_t address;
+} __attribute__((packed));
+
+/* ACPI 6.6 Table 5.10 Fixed ACPI Description Table Fixed Feature Flags */
+#define ACPI_FADT_PWR_BUTTON (1u << 4)
+#define ACPI_FADT_TMR_VAL_EXT (1u << 8)
+#define ACPI_FADT_RESET_REG_SUP (1u << 10)
+#define ACPI_FADT_HW_REDUCED_ACPI (1u << 20)
+
+/* ACPI 6.6 Table 5.9 fields that tests use. Fields beyond the table length read zero. */
+struct machine_fadt {
+    uint32_t length, flags, firmware_ctrl, dsdt;
+    uint64_t x_firmware_ctrl, x_dsdt;
+    uint32_t pm1a_event, pm1a_control, pm_timer;
+    uint8_t pm1_event_length, pm1_control_length, pm_timer_length, reset_value;
+    struct acpi_gas reset, x_pm1a_event, x_pm1a_control, x_pm_timer, sleep_control,
+        sleep_status;
+};
+
+int machine_fadt_read(struct machine_fadt *fadt, char *error, size_t error_size);
+
+struct machine_range {
+    uint64_t start, end;
+};
+
+/*
+ * Usable RAM from /sys/firmware/memmap, which keeps the map that firmware or
+ * the VMM passed to the kernel, or from the System RAM resources of
+ * /proc/iomem where that is missing. firmware tells which source was used.
+ */
+int machine_ram_ranges(struct machine_range *ranges, size_t max, size_t *count, int *firmware,
+                       char *error, size_t error_size);
+/* The X_ block when it holds an address, otherwise the System I/O block at legacy. */
+struct acpi_gas machine_fadt_block(const struct acpi_gas *extended, uint32_t legacy);
+
 #endif

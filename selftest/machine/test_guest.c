@@ -4,8 +4,10 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include "machine/acpi.h"
+#include "machine/aml.h"
 #include "machine/pci.h"
 
 static void write_file(const char *path, const char *text)
@@ -62,6 +64,56 @@ static void ecam_addresses(void)
     assert(!machine_ecam_config(&region, 4, 0, 8));
 }
 
+static void aml_definitions(void)
+{
+    static const uint8_t body[] = {
+        /* OperationRegion (PCST, SystemIO, 0xAE00, 0x10) */
+        0x5b, 0x80, 'P', 'C', 'S', 'T', 0x01, 0x0b, 0x00, 0xae, 0x0a, 0x10,
+        /* Field (PCST, DWordAcc) { PCIU, 32, PCID, 32, , 32, B0EJ, 32 } */
+        0x5b, 0x81, 0x17, 'P', 'C', 'S', 'T', 0x03,
+        'P', 'C', 'I', 'U', 0x20, 'P', 'C', 'I', 'D', 0x20, 0x00, 0x20, 'B', '0', 'E', 'J', 0x20,
+        /* OperationRegion (\PRST, SystemMemory, 0xFE000000, 0x0C) */
+        0x5b, 0x80, '\\', 'P', 'R', 'S', 'T', 0x00, 0x0c, 0x00, 0x00, 0x00, 0xfe, 0x0a, 0x0c,
+        /* Field (\_SB.PRST, ByteAcc) { , 32, CPEN, 1, CINS, 1, CRMV, 1, CEJ0, 1 } */
+        0x5b, 0x81, 0x22, '\\', 0x2e, '_', 'S', 'B', '_', 'P', 'R', 'S', 'T', 0x01,
+        0x00, 0x20, 'C', 'P', 'E', 'N', 0x01, 'C', 'I', 'N', 'S', 0x01, 'C', 'R', 'M', 'V', 0x01,
+        'C', 'E', 'J', '0', 0x01,
+        /* Name (_S5, Package (2) { 5, Zero }) and Name (\_S3, Package (2) { One, One }) */
+        0x08, '_', 'S', '5', '_', 0x12, 0x05, 0x02, 0x0a, 0x05, 0x00,
+        0x08, '\\', '_', 'S', '3', '_', 0x12, 0x04, 0x02, 0x01, 0x01,
+        /* OperationRegion (BIGR, SystemIO, 0x1000, 0x20) and a Field with a 2 byte PkgLength */
+        0x5b, 0x80, 'B', 'I', 'G', 'R', 0x01, 0x0b, 0x00, 0x10, 0x0a, 0x20,
+        0x5b, 0x81, 0x48, 0x04, 'B', 'I', 'G', 'R', 0x01,
+        'F', '0', '0', '0', 0x08, 'F', '0', '0', '1', 0x08, 'F', '0', '0', '2', 0x08,
+        'F', '0', '0', '3', 0x08, 'F', '0', '0', '4', 0x08, 'F', '0', '0', '5', 0x08,
+        'F', '0', '0', '6', 0x08, 'F', '0', '0', '7', 0x08, 'F', '0', '0', '8', 0x08,
+        'F', '0', '0', '9', 0x08, 'F', '0', '1', '0', 0x08, 'F', '0', '1', '1', 0x08,
+        'F', '0', '1', '2', 0x08,
+    };
+    struct machine_aml aml = {.count = 1, .sizes = {sizeof(struct acpi_header) + sizeof(body)}};
+    aml.tables[0] = calloc(1, aml.sizes[0]);
+    assert(aml.tables[0]);
+    memcpy(aml.tables[0], "DSDT", 4);
+    memcpy(aml.tables[0] + sizeof(struct acpi_header), body, sizeof(body));
+    struct machine_aml_region region;
+    struct machine_aml_field field;
+    uint8_t type = 0;
+    assert(machine_aml_region(&aml, "PCST", &region) == 1);
+    assert(region.space == ACPI_SPACE_IO && region.offset == 0xae00 && region.length == 0x10);
+    assert(machine_aml_field(&aml, "B0EJ", &field) == 1);
+    assert(field.bit_offset == 96 && field.bit_width == 32 && field.region.offset == 0xae00);
+    assert(machine_aml_field(&aml, "CEJ0", &field) == 1);
+    assert(field.bit_offset == 35 && field.bit_width == 1);
+    assert(field.region.space == ACPI_SPACE_MEMORY && field.region.offset == 0xfe000000);
+    assert(machine_aml_field(&aml, "F012", &field) == 1);
+    assert(field.bit_offset == 96 && field.bit_width == 8 && field.region.offset == 0x1000);
+    assert(machine_aml_field(&aml, "NONE", &field) == 0);
+    assert(machine_aml_sleep_type(&aml, "_S5_", &type) == 1 && type == 5);
+    assert(machine_aml_sleep_type(&aml, "_S3_", &type) == 1 && type == 1);
+    assert(machine_aml_sleep_type(&aml, "_S4_", &type) == 0);
+    machine_aml_release(&aml);
+}
+
 int main(void)
 {
     char path[] = "/tmp/machine-iomem-XXXXXX";
@@ -71,6 +123,7 @@ int main(void)
     iomem_free_range(path);
     unlink(path);
     ecam_addresses();
+    aml_definitions();
     const uint8_t table[] = {1, 2, 3, 0xfa};
     assert(machine_acpi_sum(table, sizeof(table)) == 0);
     assert(machine_acpi_sum(table, 3) == 6);

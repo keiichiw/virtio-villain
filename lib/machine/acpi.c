@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -213,5 +214,114 @@ int machine_madt_addresses(struct machine_madt_addresses *addresses,
         offset += length;
     }
     free(madt);
+    return 0;
+}
+
+static void fadt_copy(const uint8_t *table, size_t size, size_t offset, void *field,
+                      size_t length)
+{
+    memset(field, 0, length);
+    if (offset + length <= size)
+        memcpy(field, table + offset, length);
+}
+
+int machine_fadt_read(struct machine_fadt *fadt, char *error, size_t error_size)
+{
+    size_t size;
+    uint8_t *table = machine_acpi_sysfs_table("FACP", &size, error, error_size);
+    if (!table)
+        return -1;
+    memset(fadt, 0, sizeof(*fadt));
+    fadt->length = (uint32_t)size;
+    fadt_copy(table, size, 36, &fadt->firmware_ctrl, 4);
+    fadt_copy(table, size, 40, &fadt->dsdt, 4);
+    fadt_copy(table, size, 56, &fadt->pm1a_event, 4);
+    fadt_copy(table, size, 64, &fadt->pm1a_control, 4);
+    fadt_copy(table, size, 76, &fadt->pm_timer, 4);
+    fadt_copy(table, size, 88, &fadt->pm1_event_length, 1);
+    fadt_copy(table, size, 89, &fadt->pm1_control_length, 1);
+    fadt_copy(table, size, 91, &fadt->pm_timer_length, 1);
+    fadt_copy(table, size, 112, &fadt->flags, 4);
+    fadt_copy(table, size, 116, &fadt->reset, sizeof(fadt->reset));
+    fadt_copy(table, size, 128, &fadt->reset_value, 1);
+    fadt_copy(table, size, 132, &fadt->x_firmware_ctrl, 8);
+    fadt_copy(table, size, 140, &fadt->x_dsdt, 8);
+    fadt_copy(table, size, 148, &fadt->x_pm1a_event, sizeof(fadt->x_pm1a_event));
+    fadt_copy(table, size, 172, &fadt->x_pm1a_control, sizeof(fadt->x_pm1a_control));
+    fadt_copy(table, size, 208, &fadt->x_pm_timer, sizeof(fadt->x_pm_timer));
+    fadt_copy(table, size, 244, &fadt->sleep_control, sizeof(fadt->sleep_control));
+    fadt_copy(table, size, 256, &fadt->sleep_status, sizeof(fadt->sleep_status));
+    free(table);
+    return 0;
+}
+
+struct acpi_gas machine_fadt_block(const struct acpi_gas *extended, uint32_t legacy)
+{
+    if (extended->address)
+        return *extended;
+    return (struct acpi_gas){.space = 1, .address = legacy};
+}
+
+static int read_value(const char *directory, const char *file, char *text, size_t size)
+{
+    char path[96];
+    snprintf(path, sizeof(path), "%s/%s", directory, file);
+    FILE *stream = fopen(path, "re");
+    if (!stream)
+        return -1;
+    int status = fgets(text, (int)size, stream) ? 0 : -1;
+    fclose(stream);
+    text[strcspn(text, "\n")] = '\0';
+    return status;
+}
+
+static int firmware_ram(struct machine_range *ranges, size_t max, size_t *count, char *error,
+                        size_t error_size)
+{
+    DIR *directory = opendir("/sys/firmware/memmap");
+    if (!directory)
+        return 0;
+    struct dirent *entry;
+    int status = 1;
+    while (status > 0 && (entry = readdir(directory))) {
+        if (entry->d_name[0] == '.')
+            continue;
+        char path[64], start[32], end[32], type[64];
+        snprintf(path, sizeof(path), "/sys/firmware/memmap/%.20s", entry->d_name);
+        if (read_value(path, "start", start, sizeof(start)) < 0 ||
+            read_value(path, "end", end, sizeof(end)) < 0 ||
+            read_value(path, "type", type, sizeof(type)) < 0) {
+            snprintf(error, error_size, "cannot read %s", path);
+            status = -1;
+        } else if (!strcmp(type, "System RAM") && *count < max) {
+            ranges[(*count)++] = (struct machine_range){strtoull(start, NULL, 16),
+                                                        strtoull(end, NULL, 16)};
+        }
+    }
+    closedir(directory);
+    return status;
+}
+
+int machine_ram_ranges(struct machine_range *ranges, size_t max, size_t *count, int *firmware,
+                       char *error, size_t error_size)
+{
+    *count = 0;
+    *firmware = firmware_ram(ranges, max, count, error, error_size);
+    if (*firmware)
+        return *firmware < 0 ? -1 : 0;
+    FILE *stream = fopen("/proc/iomem", "re");
+    if (!stream) {
+        snprintf(error, error_size, "cannot open /proc/iomem");
+        return -1;
+    }
+    char line[256];
+    while (fgets(line, sizeof(line), stream) && *count < max) {
+        unsigned long long start, end;
+        char name[128];
+        if (line[0] != ' ' && sscanf(line, "%llx-%llx : %127[^\n]", &start, &end, name) == 3 &&
+            !strcmp(name, "System RAM"))
+            ranges[(*count)++] = (struct machine_range){start, end};
+    }
+    fclose(stream);
     return 0;
 }
