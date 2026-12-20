@@ -59,9 +59,9 @@ def machine_kernel(context):
 
 def build(root):
     def sources(root):
-        names = ["bin/machine/machine.c", "lib/machine/acpi.c", "lib/machine/aml.c",
-                 "lib/machine/pci.c", "lib/machine/port.c", "lib/machine/resource.c",
-                 "lib/rig/pci.c"]
+        names = ["bin/machine/machine.c", "lib/machine/acpi.c", "lib/machine/acpidbg.c",
+                 "lib/machine/aml.c", "lib/machine/bridge.c", "lib/machine/pci.c",
+                 "lib/machine/port.c", "lib/machine/resource.c", "lib/rig/pci.c"]
         return [*(root / name for name in names), *tests(root)]
 
     return BuildSpec(root=root, sources=sources, target_subdir=Path("machine"), cc="gcc",

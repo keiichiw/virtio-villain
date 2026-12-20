@@ -7,6 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "machine/acpi.h"
+#include "machine/acpidbg.h"
 #include "machine/aml.h"
 #include "machine/pci.h"
 #include "machine/resource.h"
@@ -146,6 +147,19 @@ static void resource_templates(void)
                                    sizeof(error)) < 0);
 }
 
+static void debugger_arguments(void)
+{
+    uint8_t uuid[16];
+    static const uint8_t expected[16] = {0x5b, 0x4d, 0xdb, 0x33, 0xf7, 0x1f, 0x1c, 0x40,
+                                         0x96, 0x57, 0x74, 0x41, 0xc0, 0x3d, 0xd7, 0x66};
+    assert(machine_acpi_uuid("33DB4D5B-1FF7-401C-9657-7441C03DD766", uuid) == 0);
+    assert(!memcmp(uuid, expected, sizeof(uuid)));
+    assert(machine_acpi_uuid("33DB4D5B-1FF7", uuid) < 0);
+    char text[64];
+    machine_acpidbg_buffer(expected, 3, text, sizeof(text));
+    assert(!strcmp(text, "(5B 4D DB)"));
+}
+
 int main(void)
 {
     char path[] = "/tmp/machine-iomem-XXXXXX";
@@ -157,6 +171,7 @@ int main(void)
     ecam_addresses();
     aml_definitions();
     resource_templates();
+    debugger_arguments();
     const uint8_t table[] = {1, 2, 3, 0xfa};
     assert(machine_acpi_sum(table, sizeof(table)) == 0);
     assert(machine_acpi_sum(table, 3) == 6);
