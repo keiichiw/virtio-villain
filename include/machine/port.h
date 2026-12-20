@@ -52,19 +52,40 @@
 #define PCI_EXP_LNKSTA_WIDTH 0x03f0
 #define PCI_EXP_LNKSTA_DLLLA 0x2000
 #define PCI_EXP_SLTCAP 0x14
+#define PCI_EXP_SLTCAP_ABP 0x00000001
 #define PCI_EXP_SLTCAP_PCP 0x00000002
+#define PCI_EXP_SLTCAP_MRLSP 0x00000004
+#define PCI_EXP_SLTCAP_AIP 0x00000008
+#define PCI_EXP_SLTCAP_PIP 0x00000010
 #define PCI_EXP_SLTCAP_HPC 0x00000040
+#define PCI_EXP_SLTCAP_EIP 0x00020000
 #define PCI_EXP_SLTCAP_NCCS 0x00040000
+#define PCI_EXP_SLTCAP_PSN_SHIFT 19
 #define PCI_EXP_SLTCTL 0x18
 #define PCI_EXP_SLTCTL_CCIE 0x0010
+#define PCI_EXP_SLTCTL_AIC 0x00c0
+#define PCI_EXP_SLTCTL_AIC_ON 0x0040
+#define PCI_EXP_SLTCTL_AIC_OFF 0x00c0
 #define PCI_EXP_SLTCTL_PIC 0x0300
 #define PCI_EXP_SLTCTL_PIC_OFF 0x0300
 #define PCI_EXP_SLTCTL_PCC 0x0400
+#define PCI_EXP_SLTCTL_DLLSCE 0x1000
 #define PCI_EXP_SLTSTA 0x1a
+#define PCI_EXP_SLTSTA_ABP 0x0001
+#define PCI_EXP_SLTSTA_PFD 0x0002
+#define PCI_EXP_SLTSTA_MRLSC 0x0004
 #define PCI_EXP_SLTSTA_RW1C 0x011f
 #define PCI_EXP_SLTSTA_CC 0x0010
 #define PCI_EXP_SLTSTA_RO 0x00e0
+#define PCI_EXP_SLTSTA_MRLSS 0x0020
 #define PCI_EXP_SLTSTA_PDS 0x0040
+#define PCI_EXP_SLTSTA_EIS 0x0080
+#define PCI_EXP_SLTSTA_DLLSC 0x0100
+#define PCI_EXP_SLTSTA_RSVDZ 0xfe00
+/* A hot-plug command completes within 1 second, PCIe Base 6.4 section 6.7.3.2. */
+#define PCI_EXP_COMMAND_TIMEOUT_MS 1000
+#define PCI_EXP_DEVCTL2 0x28
+#define PCI_EXP_DEVCTL2_ARI 0x0020
 #define PCI_EXP_LNKCAP2 0x2c
 #define PCI_EXP_LNKCAP2_SPEEDS 0x000000fe
 
@@ -92,6 +113,17 @@ int machine_port_below(const struct machine_port *port, const struct machine_fun
 /* Return 1 when Linux enumerated a function on the secondary bus of port. */
 int machine_port_occupied(const struct machine_port *port,
                           const struct machine_function *functions, size_t count);
+
+/*
+ * Issue one hot-plug command through Slot Control and follow the command
+ * completion rules of PCIe Base 6.4 section 6.7.3.2. Command Completed is
+ * cleared before the write. A hot-plug capable port that supports command
+ * completion has 1 second to set it again, and it is then cleared. Return 1
+ * when the command completed or needs no completion, 0 on timeout and -1 on
+ * error.
+ */
+int machine_slot_command(const struct machine_port *port, uint16_t control,
+                         char *error, size_t error_size);
 
 /* Checked accessors of one register through the sysfs config file. */
 int machine_cfg_read(int fd, unsigned offset, size_t size, uint32_t *value,

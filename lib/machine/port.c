@@ -118,3 +118,29 @@ int machine_port_occupied(const struct machine_port *port,
             return 1;
     return 0;
 }
+
+int machine_slot_command(const struct machine_port *port, uint16_t control,
+                         char *error, size_t error_size)
+{
+    unsigned base = port->express;
+    uint32_t capabilities, status;
+    if (machine_cfg_read(port->fd, base + PCI_EXP_SLTCAP, 4, &capabilities, error,
+                         error_size) < 0 ||
+        machine_cfg_write(port->fd, base + PCI_EXP_SLTSTA, 2, PCI_EXP_SLTSTA_CC, error,
+                          error_size) < 0 ||
+        machine_cfg_write(port->fd, base + PCI_EXP_SLTCTL, 2, control, error, error_size) < 0)
+        return -1;
+    if (!(capabilities & PCI_EXP_SLTCAP_HPC) || (capabilities & PCI_EXP_SLTCAP_NCCS))
+        return 1;
+    for (unsigned waited = 0;; ++waited) {
+        if (machine_cfg_read(port->fd, base + PCI_EXP_SLTSTA, 2, &status, error,
+                             error_size) < 0)
+            return -1;
+        if (status & PCI_EXP_SLTSTA_CC)
+            return machine_cfg_write(port->fd, base + PCI_EXP_SLTSTA, 2, PCI_EXP_SLTSTA_CC,
+                                     error, error_size) < 0 ? -1 : 1;
+        if (waited >= PCI_EXP_COMMAND_TIMEOUT_MS)
+            return 0;
+        usleep(1000);
+    }
+}

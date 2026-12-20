@@ -12,6 +12,7 @@
 #define PCI_COMMAND 0x04
 #define PCI_COMMAND_IO 0x0001
 #define PCI_COMMAND_MEMORY 0x0002
+#define PCI_COMMAND_INTX_DISABLE 0x0400
 #define PCI_COMMAND_RESERVED 0xf800
 #define PCI_REVISION_ID 0x08
 #define PCI_CLASS_PROG 0x09
@@ -130,6 +131,13 @@ int machine_command_update(int fd, uint16_t clear, uint16_t set, uint16_t *previ
 int machine_msix_table(int fd, unsigned *bar, uint64_t *offset, char *error, size_t error_size);
 int machine_phys_read32(uint64_t address, uint32_t *value, char *error, size_t error_size);
 int machine_phys_write32(uint64_t address, uint32_t value, char *error, size_t error_size);
+/*
+ * Access a DWORD that may not decode. Return 1 when the access completed, 0
+ * when it raised a bus error, as ARM64 does for addresses that nothing
+ * decodes, and -1 on error.
+ */
+int machine_phys_try_read32(uint64_t address, uint32_t *value, char *error, size_t error_size);
+int machine_phys_try_write32(uint64_t address, uint32_t value, char *error, size_t error_size);
 
 /*
  * A function without a driver whose MSI-X table lies in a memory BAR. The

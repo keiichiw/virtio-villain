@@ -5,6 +5,8 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <sched.h>
+#include <setjmp.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -479,6 +481,57 @@ int machine_phys_write32(uint64_t address, uint32_t value, char *error, size_t e
     rig_mmio_write32(mapping.base, value);
     rig_phys_unmap(&mapping);
     return 0;
+}
+
+static __thread sigjmp_buf *bus_error_target;
+
+static void on_bus_error(int signal)
+{
+    if (!bus_error_target) {
+        struct sigaction action = {.sa_handler = SIG_DFL};
+        sigaction(signal, &action, NULL);
+        raise(signal);
+        return;
+    }
+    siglongjmp(*bus_error_target, 1);
+}
+
+static int phys_try(uint64_t address, uint32_t *value, int write, char *error,
+                    size_t error_size)
+{
+    static const struct sigaction action = {.sa_handler = on_bus_error};
+    struct rig_phys_mapping mapping;
+    if (sigaction(SIGBUS, &action, NULL) < 0) {
+        snprintf(error, error_size, "cannot handle SIGBUS: %s", strerror(errno));
+        return -1;
+    }
+    if (rig_phys_map(&mapping, address, sizeof(*value)) < 0) {
+        snprintf(error, error_size, "cannot map 0x%" PRIx64 ": %s", address, strerror(errno));
+        return -1;
+    }
+    sigjmp_buf target;
+    volatile int completed = 0;
+    if (!sigsetjmp(target, 1)) {
+        bus_error_target = &target;
+        if (write)
+            rig_mmio_write32(mapping.base, *value);
+        else
+            *value = rig_mmio_read32(mapping.base);
+        completed = 1;
+    }
+    bus_error_target = NULL;
+    rig_phys_unmap(&mapping);
+    return completed;
+}
+
+int machine_phys_try_read32(uint64_t address, uint32_t *value, char *error, size_t error_size)
+{
+    return phys_try(address, value, 0, error, error_size);
+}
+
+int machine_phys_try_write32(uint64_t address, uint32_t value, char *error, size_t error_size)
+{
+    return phys_try(address, &value, 1, error, error_size);
 }
 
 void machine_probes_release(struct machine_probe *probes, size_t count)
