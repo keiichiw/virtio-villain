@@ -9,6 +9,7 @@
 #include "machine/acpi.h"
 #include "machine/aml.h"
 #include "machine/pci.h"
+#include "machine/resource.h"
 
 static void write_file(const char *path, const char *text)
 {
@@ -114,6 +115,37 @@ static void aml_definitions(void)
     machine_aml_release(&aml);
 }
 
+static void resource_templates(void)
+{
+    static const uint8_t template[] = {
+        /* WordBusNumber 0 to FFh, fixed */
+        0x88, 0x0d, 0x00, 0x02, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00,
+        0x00, 0x01,
+        /* IO (Decode16, 0xCF8, 0xCF8, 1, 8) */
+        0x47, 0x01, 0xf8, 0x0c, 0xf8, 0x0c, 0x01, 0x08,
+        /* DWordMemory 0xA0000 to 0xBFFFF, fixed */
+        0x87, 0x17, 0x00, 0x00, 0x0c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a, 0x00,
+        0xff, 0xff, 0x0b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00,
+        /* WordIO with _LEN 1000h and only _MIF set */
+        0x88, 0x0d, 0x00, 0x01, 0x04, 0x00, 0x00, 0x00, 0x00, 0x10, 0xff, 0x1f, 0x00, 0x00,
+        0x00, 0x10,
+        0x79, 0x00,
+    };
+    char error[256];
+    struct machine_resource resources[8];
+    assert(machine_resources_parse(template, sizeof(template), resources, 8, error,
+                                   sizeof(error)) == 4);
+    assert(resources[0].kind == RESOURCE_BUS && resources[0].maximum == 0xff &&
+           resources[0].length == 0x100 && !machine_resource_invalid(&resources[0]));
+    assert(resources[1].kind == RESOURCE_IO_PORT && resources[1].minimum == 0xcf8 &&
+           resources[1].length == 8);
+    assert(resources[2].kind == RESOURCE_MEMORY && resources[2].minimum == 0xa0000 &&
+           resources[2].maximum == 0xbffff && !machine_resource_invalid(&resources[2]));
+    assert(resources[3].kind == RESOURCE_IO && machine_resource_invalid(&resources[3]));
+    assert(machine_resources_parse(template, sizeof(template) - 3, resources, 8, error,
+                                   sizeof(error)) < 0);
+}
+
 int main(void)
 {
     char path[] = "/tmp/machine-iomem-XXXXXX";
@@ -124,6 +156,7 @@ int main(void)
     unlink(path);
     ecam_addresses();
     aml_definitions();
+    resource_templates();
     const uint8_t table[] = {1, 2, 3, 0xfa};
     assert(machine_acpi_sum(table, sizeof(table)) == 0);
     assert(machine_acpi_sum(table, 3) == 6);
