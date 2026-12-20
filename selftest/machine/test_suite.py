@@ -63,6 +63,13 @@ class LaunchTests(unittest.TestCase):
         cmdline = next(word for word in command if "rdinit=/init" in word)
         self.assertIn("console=ttyAMA0,115200", cmdline)
 
+    def test_only_arm64_guests_prefer_acpi_over_a_device_tree(self):
+        for arch, expected in (("aarch64", True), ("x86_64", False)):
+            with patch.object(suite.platform, "machine", return_value=arch):
+                command = self.launch("/vmm/cloud-hypervisor")
+            cmdline = next(word for word in command if "rdinit=/init" in word).split()
+            self.assertEqual("acpi=on" in cmdline, expected)
+
     def test_arm64_openvmm_uses_pl011_console(self):
         with patch.object(suite.platform, "machine", return_value="aarch64"):
             command = self.launch("/vmm/openvmm")

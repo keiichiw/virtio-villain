@@ -101,9 +101,12 @@ def backend(binary):
 
 
 def cmdline(run_id, selected, parameters=""):
-    console = "ttyAMA0" if machine_arch() == "aarch64" else "ttyS0"
+    arm64 = machine_arch() == "aarch64"
+    console = "ttyAMA0,115200" if arm64 else "ttyS0,115200"
+    # ARM64 Linux otherwise uses the device tree that a VMM passes along with ACPI.
+    acpi = " acpi=on" if arm64 else ""
     extra = f" {parameters}" if parameters else ""
-    return (f"console={console},115200 rdinit=/init panic=-1 quiet {host_shutdown_option(TAG)} "
+    return (f"console={console}{acpi} rdinit=/init panic=-1 quiet {host_shutdown_option(TAG)} "
             f"{TAG}.run={run_id} {TAG}.tests={','.join(selected)}{extra}")
 
 
