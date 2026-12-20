@@ -11,7 +11,7 @@ make machine-kernel
 ./run machine --vmm /usr/bin/qemu-system-aarch64 --firmware /path/to/QEMU_EFI.fd
 ```
 
-The runner identifies the VMM from the executable name. Without `--vmm` it uses `cloud-hypervisor` from `PATH`. Each test boots a fresh VM. On ARM64, QEMU needs UEFI firmware to provide ACPI even when the kernel and initramfs are passed directly. The runner looks for `/usr/share/qemu-efi-aarch64/QEMU_EFI.fd` and then `/usr/share/AAVMF/AAVMF_CODE.fd`. Use `--firmware` to override those paths.
+The runner identifies the VMM from the executable name. Without `--vmm` it uses `cloud-hypervisor` from `PATH`. Each test boots a fresh VM. On ARM64, QEMU needs UEFI firmware to provide ACPI even when the kernel and initramfs are passed directly. ARM64 guests boot with `acpi=on`, since Linux otherwise uses the device tree that a VMM passes along with ACPI. The runner looks for `/usr/share/qemu-efi-aarch64/QEMU_EFI.fd` and then `/usr/share/AAVMF/AAVMF_CODE.fd`. Use `--firmware` to override those paths.
 
 ## Kernel
 
