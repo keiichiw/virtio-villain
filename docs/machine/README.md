@@ -23,6 +23,8 @@ Use `--kernel` to select another kernel image for the host architecture, either 
 - `/dev/mem` with `CONFIG_STRICT_DEVMEM` disabled. Tests read tables and program BARs through it.
 - x86_64 kernels need `CONFIG_X86_IOPL_IOPERM=y`. Tests write whole DWORDs to port CF8h, which `/dev/port` cannot do.
 - `CONFIG_SERIAL_8250_PNP=y` for Cloud Hypervisor. Its hardware reduced ACPI platform provides the UART interrupt only through ACPI.
+- The ACPICA debugger in debugfs with `CONFIG_ACPI_DEBUGGER_USER=y` and `CONFIG_ACPI_DEBUG=y`. Tests evaluate ACPI methods with chosen arguments through it.
+- ACPI and native PCI hotplug, ACPI CPU hotplug, NUMA and the ACPI power button as an evdev input device for the tests with host actions.
 - ARM64 kernels need PL011 console support. x86_64 kernels use the 8250 console.
 - No virtio or NVMe drivers, so the test functions stay unbound.
 
@@ -36,7 +38,13 @@ The runner adds PCI functions with MSI-X tables to each VM, so that BAR tests ha
 | OpenVMM | virtio-blk, virtio-rng and NVMe behind three PCIe root ports and a fourth root port with ACPI hotplug and no device |
 | QEMU | Q35 on x86_64 or `virt` on ARM64, with virtio-blk on the root complex and virtio-rng and NVMe behind two PCIe root ports |
 
-On QEMU the virtio-rng function also loads a 2 KiB Expansion ROM that the runner writes into the test workspace.
+On QEMU the virtio-rng function also loads a 2 KiB Expansion ROM that the runner writes into the test workspace. Tests with a sidecar may change this topology for their own VM.
+
+## Host actions
+
+Some tests need another topology or an action from the host, such as hot plug, a power button press or save and restore. They carry a Python sidecar beside their source with the same ID. A sidecar may add kernel parameters, change the VMM command line and run host actions through `ch-remote` or QMP. The guest asks for an action with a `machine-host ACTION` console line and checks the effect itself, so verdicts still come only from the guest.
+
+A test reports SKIP when its sidecar does not support the VMM or a host tool is missing. The runner looks for tools such as `ch-remote` and `qemu-img` next to the VMM executable and then in `PATH`. OpenVMM runs sidecars that change the topology, but the runner has no control channel for host actions on it yet.
 
 ## Running tests
 
