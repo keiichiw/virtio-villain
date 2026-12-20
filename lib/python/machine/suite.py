@@ -6,10 +6,14 @@ import os
 from pathlib import Path
 import platform
 import shlex
+import shutil
+import signal
 import subprocess
 import sys
+import tempfile
+import threading
 
-from rig import LIBRARY, process
+from rig import LIBRARY, control, process, sidecar
 from rig.appliance import Appliance, executable, host_shutdown_option, main, source_catalog
 from rig.build import BuildSpec
 from rig.formats import (
@@ -60,8 +64,9 @@ def machine_kernel(context):
 def build(root):
     def sources(root):
         names = ["bin/machine/machine.c", "lib/machine/acpi.c", "lib/machine/acpidbg.c",
-                 "lib/machine/aml.c", "lib/machine/bridge.c", "lib/machine/pci.c",
-                 "lib/machine/port.c", "lib/machine/resource.c", "lib/rig/pci.c"]
+                 "lib/machine/aml.c", "lib/machine/bridge.c", "lib/machine/host.c",
+                 "lib/machine/pci.c", "lib/machine/port.c", "lib/machine/resource.c",
+                 "lib/rig/pci.c"]
         return [*(root / name for name in names), *tests(root)]
 
     return BuildSpec(root=root, sources=sources, target_subdir=Path("machine"), cc="gcc",
@@ -95,10 +100,93 @@ def backend(binary):
     return backends[name](str(binary))
 
 
-def cmdline(run_id, selected):
+def cmdline(run_id, selected, parameters=""):
     console = "ttyAMA0" if machine_arch() == "aarch64" else "ttyS0"
+    extra = f" {parameters}" if parameters else ""
     return (f"console={console},115200 rdinit=/init panic=-1 quiet {host_shutdown_option(TAG)} "
-            f"{TAG}.run={run_id} {TAG}.tests={','.join(selected)}")
+            f"{TAG}.run={run_id} {TAG}.tests={','.join(selected)}{extra}")
+
+
+def find_sidecar(test):
+    """Return the path of the sidecar beside the source of test, or None."""
+    for source in tests(ROOT):
+        if source.stem.split("_")[0].upper() == test.upper():
+            return sidecar.find(str(source.parent), test)
+    return None
+
+
+def sidecar_unavailable(module, path, vmm):
+    """Return why the sidecar cannot run on vmm, or None."""
+    def locate(tool):
+        sibling = Path(vmm.binary).resolve().with_name(tool)
+        return str(sibling) if sibling.is_file() else shutil.which(tool)
+
+    reason = sidecar.unavailable(module, path, vmm.name, locate)
+    if reason is None and hasattr(module, "run") and isinstance(vmm, OpenVmm):
+        reason = "the machine launcher has no OpenVMM control channel"
+    return reason
+
+
+def control_channel(command, vmm, directory):
+    """Add the control socket of vmm in directory to command and return both."""
+    if isinstance(vmm, CloudHypervisor):
+        socket = directory / "api.sock"
+        return command + ["--api-socket", f"path={socket}"], socket
+    socket = directory / "qmp.sock"
+    return command + ["-qmp", f"unix:{socket},server=on,wait=off"], socket
+
+
+def supervise(command, module, vmm, test, workspace, socket):
+    """Run the VMM beside the host actions of a sidecar and forward its console."""
+    actor = sidecar.Actor(TAG)
+    chunks = []
+    lock = threading.Lock()
+    # Rig ends the launcher with SIGTERM once the guest finished.
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(0))
+    try:
+        with process.spawn(command, start_new_session=False,
+                           stdout=subprocess.PIPE) as (proc, _):
+            def forward():
+                for chunk in iter(lambda: proc.stdout.read1(4096), b""):
+                    sys.stdout.buffer.write(chunk)
+                    sys.stdout.buffer.flush()
+                    with lock:
+                        chunks.append(chunk)
+
+            reader = threading.Thread(target=forward, name="console", daemon=True)
+            reader.start()
+
+            def request(command, arguments, timeout):
+                return control.request(str(socket), vmm, command, arguments,
+                                       timeout=10.0 if timeout is None else timeout)
+
+            context = sidecar.Context(
+                test_id=test, backend=vmm, vmm_pid=proc.pid, tmpdir=str(workspace),
+                api_sock=str(socket), disk=None, log=actor.log, output_buf=chunks,
+                output_lock=lock, stop_event=actor.stop, control=request)
+            actor.start(module, context, test)
+            code = proc.wait()
+            reader.join(timeout=5)
+            return code
+    finally:
+        _, extra = actor.finish("PASS", 5)
+        if extra:
+            print(extra, file=sys.stderr, flush=True)
+
+
+def host_actions(command, module, vmm, test):
+    """Run the VMM beside the host actions of a sidecar from a scratch directory."""
+    # A Unix socket path must fit in 108 bytes, which result directories exceed. The
+    # scratch directory also keeps VM state that host actions save out of the results.
+    scratch = Path(tempfile.mkdtemp(prefix=f"{TAG}-sc-{test}."))
+    try:
+        if hasattr(module, "launch"):
+            command = module.launch(list(command), vmm.name, scratch)
+        command, socket = control_channel(command, vmm, scratch)
+        print("Machine launch: " + shlex.join(command), flush=True)
+        return supervise(command, module, vmm, test, scratch, socket)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def option_rom():
@@ -109,11 +197,12 @@ def option_rom():
     return bytes(image)
 
 
-def launch_command(binary, kernel, initramfs, workspace, run_id, selected, *, firmware=None):
+def launch_command(binary, kernel, initramfs, workspace, run_id, selected, *, firmware=None,
+                   parameters=""):
     """Return the VMM argv with the default topology of its backend."""
     vmm = backend(binary)
     config = LaunchConfig(cpus=CPUS, memory=MEMORY, kernel=kernel, initramfs=initramfs,
-                          cmdline=cmdline(run_id, selected))
+                          cmdline=cmdline(run_id, selected, parameters))
     if isinstance(vmm, OpenVmm):
         command = vmm.build_launch_cmd(config, serial="console", exit_on_guest_end=True)
         command += ["--pcie-root-complex", "rc0"]
@@ -198,13 +287,31 @@ class Machine(Appliance):
         parser.add_argument("--firmware", type=Path)
         args = parser.parse_args(argv)
         vmm = backend(args.vmm)
+        workspace = Path(args.workspace)
         if isinstance(vmm, CloudHypervisor):
-            with open(Path(args.workspace) / "disk.raw", "xb") as disk:
+            with open(workspace / "disk.raw", "xb") as disk:
                 disk.truncate(DISK_SIZE)
         elif isinstance(vmm, Qemu):
-            (Path(args.workspace) / ROM_NAME).write_bytes(option_rom())
+            (workspace / ROM_NAME).write_bytes(option_rom())
+        selected = args.tests.split(",")
+        path = find_sidecar(selected[0]) if len(selected) == 1 else None
+        module = sidecar.load(path, TAG) if path else None
+        reason = sidecar_unavailable(module, path, vmm) if module else None
+        parameters = ""
+        if reason:
+            # The guest test reads this parameter and skips.
+            print(f"Machine sidecar {Path(path).name} is unavailable: {reason}", file=sys.stderr)
+            parameters = f"{TAG}.host=unavailable"
+        elif module is not None and hasattr(module, "kernel_parameters"):
+            parameters = module.kernel_parameters(vmm.name)
         command = launch_command(args.vmm, args.kernel, args.initramfs, args.workspace,
-                                 args.run_id, args.tests.split(","), firmware=args.firmware)
+                                 args.run_id, selected, firmware=args.firmware,
+                                 parameters=parameters)
+        active = module is not None and reason is None
+        if active and hasattr(module, "run"):
+            sys.exit(host_actions(command, module, vmm, selected[0]))
+        if active and hasattr(module, "launch"):
+            command = module.launch(list(command), vmm.name, workspace)
         print("Machine launch: " + shlex.join(command), flush=True)
         if isinstance(vmm, OpenVmm):
             # OpenVMM leaves its REPL at the end of input, so stdin stays open.

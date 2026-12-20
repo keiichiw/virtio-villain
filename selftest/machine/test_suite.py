@@ -143,6 +143,62 @@ class ExecuteTests(unittest.TestCase):
         self.assertEqual(launch[launch.index("--firmware") + 1], str(firmware))
 
 
+class SidecarTests(unittest.TestCase):
+    def execute(self, binary, work, source):
+        path = Path(work) / "pcie0099_sidecar.py"
+        path.write_text(source)
+        arguments = ["--vmm", binary, "--kernel", "/guest/bzImage", "--initramfs",
+                     "/guest/initramfs", "--workspace", str(work), "--run-id", "token",
+                     "--tests", "PCIE0099"]
+        with patch.object(suite, "find_sidecar", return_value=str(path)), \
+             patch.object(suite.platform, "machine", return_value="x86_64"), \
+             patch.object(suite.os, "execvp", side_effect=SystemExit(0)) as execvp, \
+             patch.object(suite, "supervise", return_value=0) as supervise, \
+             patch("sys.stdout"), patch("sys.stderr"), self.assertRaises(SystemExit):
+            suite.create().execute(arguments)
+        if execvp.called:
+            return execvp.call_args.args[1], False
+        return supervise.call_args.args[0], True
+
+    def cmdline(self, command):
+        return next(word for word in command if "rdinit=/init" in word).split()
+
+    def test_unsupported_sidecar_makes_the_guest_skip(self):
+        with tempfile.TemporaryDirectory() as work:
+            command, supervised = self.execute(
+                "/vmm/cloud-hypervisor", work,
+                "SUPPORTED_BACKENDS = ('qemu',)\n\n\ndef run(ctx):\n    pass\n")
+        self.assertIn("machine.host=unavailable", self.cmdline(command))
+        self.assertFalse(supervised)
+
+    def test_launch_sidecar_changes_the_topology_without_a_control_channel(self):
+        source = ("def kernel_parameters(backend):\n    return 'machine.extra=' + backend\n\n\n"
+                  "def launch(command, backend, workspace):\n"
+                  "    return command + ['-device', 'extra']\n")
+        with tempfile.TemporaryDirectory() as work:
+            command, supervised = self.execute("/usr/bin/qemu-system-x86_64", work, source)
+        self.assertEqual(command[-2:], ["-device", "extra"])
+        self.assertIn("machine.extra=qemu", self.cmdline(command))
+        self.assertNotIn("-qmp", command)
+        self.assertFalse(supervised)
+
+    def test_host_actions_get_a_short_control_socket_and_the_tool_beside_the_vmm(self):
+        source = "REQUIRED_TOOLS = {'ch': ('ch-remote',)}\n\n\ndef run(ctx):\n    pass\n"
+        with tempfile.TemporaryDirectory() as work:
+            for tool in ("cloud-hypervisor", "ch-remote"):
+                (Path(work) / tool).touch()
+            # Like result directories, the workspace exceeds a Unix socket path.
+            workspace = Path(work, *["artifacts"] * 12)
+            workspace.mkdir(parents=True)
+            command, supervised = self.execute(str(Path(work) / "cloud-hypervisor"),
+                                               workspace, source)
+        socket = Path(command[command.index("--api-socket") + 1].removeprefix("path="))
+        self.assertTrue(supervised)
+        self.assertLess(len(str(socket)), 108)
+        self.assertFalse(socket.parent.exists())
+        self.assertNotIn("machine.host=unavailable", self.cmdline(command))
+
+
 class CatalogTests(unittest.TestCase):
     def test_ids_follow_their_category_and_file_names(self):
         catalog = source_catalog(TESTS, "REGISTER_MACHINE_TEST", metadata=True,

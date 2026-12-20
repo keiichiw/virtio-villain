@@ -216,7 +216,7 @@ selftest-machine:
 	$(Q)$(PYTHON) -m unittest discover -s selftest/machine -p 'test_*.py'
 
 lint-machine:
-	$(Q)flake8 lib/python/machine selftest/machine
+	$(Q)flake8 lib/python/machine selftest/machine tests/machine
 
 clean-machine:
 	$(Q)$(PYTHON) -m rig.clean "$(TARGET)/machine"
