@@ -10,6 +10,7 @@
 #define RECOMMENDATIONS UINT32_C(0x40000004)
 #define CLOCK UINT32_C(0x40000020)
 #define TSC_PAGE UINT32_C(0x40000021)
+#define TPR_MSR UINT32_C(0x40000072)
 #define SCONTROL UINT32_C(0x40000080)
 #define SVERSION UINT32_C(0x40000081)
 #define SIEFP UINT32_C(0x40000082)
@@ -38,6 +39,7 @@
 #define CALL_FAST (UINT64_C(1) << 16)
 #define CALL_REPS(count) ((uint64_t)(count) << 32)
 #define APIC_BASE UINT32_C(0xfee00000)
+#define APIC_TPR UINT32_C(0x80)
 #define APIC_EOI UINT32_C(0xb0)
 #define APIC_SPURIOUS UINT32_C(0xf0)
 #define APIC_ISR (UINT32_C(0x100) + 0x10 * (TLFS_STATE_VECTOR / 32))
@@ -230,7 +232,7 @@ static void guest_irq(void)
 __attribute__((used, naked, no_stack_protector, section("tlfs_state_code32")))
 static void guest_protected(void)
 {
-    /* Protected mode cases run after the privilege check. Without one the guest has no result. */
+    /* Write the TPR MSR and read the APIC register, then write the register and read the MSR. */
     __asm__ volatile (".code32\n\t"
                       "mov %[leaf], %%eax\n\t"
                       "xor %%ecx, %%ecx\n\t"
@@ -245,15 +247,42 @@ static void guest_protected(void)
                       "movl %[leaf], %c[missing_leaf]\n\t"
                       "movl %[missing], %c[status]\n\t"
                       "jmp 3f\n"
-                      "1:\n"
+                      "1:\n\t"
+                      "mov %[msr], %%ecx\n\t"
+                      "mov $0x50, %%eax\n\t"
+                      "xor %%edx, %%edx\n\t"
+                      "wrmsr\n\t"
+                      "mov %c[apic], %%eax\n\t"
+                      "incl %c[step]\n\t"
+                      "mov $0x50, %%edx\n\t"
+                      "cmp %%edx, %%eax\n\t"
+                      "jne 2f\n\t"
+                      "movl $0x30, %c[apic]\n\t"
+                      "rdmsr\n\t"
+                      "incl %c[step]\n\t"
+                      "mov %%edx, %c[actual_high]\n\t"
+                      "test %%edx, %%edx\n\t"
+                      "mov $0x30, %%edx\n\t"
+                      "jne 2f\n\t"
+                      "cmp %%edx, %%eax\n\t"
+                      "jne 2f\n\t"
+                      "movl %[complete], %c[status]\n\t"
+                      "jmp 3f\n"
+                      "2:\n\t"
+                      "mov %%eax, %c[actual]\n\t"
+                      "mov %%edx, %c[expected]\n\t"
+                      "movl %[failed], %c[status]\n"
                       "3:\n\t"
                       "out %%al, %[port]\n\t"
                       "hlt\n\t"
                       ".code64"
                       :: [leaf] "i"(TLFS_HV_CPUID_FEATURES), [privileges] "i"(FIELD(privileges)),
-                         [actual] "i"(FIELD(actual)), [expected] "i"(FIELD(expected)),
-                         [missing_leaf] "i"(FIELD(missing_leaf)), [status] "i"(FIELD(status)),
-                         [missing] "i"(FEATURE_MISSING), [port] "i"(TLFS_EXIT_PORT));
+                         [actual] "i"(FIELD(actual)), [actual_high] "i"(FIELD(actual) + 4),
+                         [expected] "i"(FIELD(expected)), [missing_leaf] "i"(FIELD(missing_leaf)),
+                         [status] "i"(FIELD(status)), [step] "i"(FIELD(step)),
+                         [missing] "i"(FEATURE_MISSING), [complete] "i"(COMPLETE),
+                         [failed] "i"(CHECK_FAILED), [msr] "i"(TPR_MSR),
+                         [apic] "i"(APIC_BASE + APIC_TPR), [port] "i"(TLFS_EXIT_PORT));
 }
 
 /* Copied into guest RAM. Keep all code and data references local or guest relative. */
@@ -679,6 +708,10 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_TIMER_PERIODIC:
     case TLFS_SINT_AUTO_EOI:
         setup.privileges = TLFS_ACCESS_TIMER | TLFS_ACCESS_SYNIC | TLFS_ACCESS_CLOCK;
+        break;
+    case TLFS_TPR_ALIAS:
+        setup.protected_mode = true;
+        setup.privileges = TLFS_ACCESS_APIC;
         break;
     case TLFS_REFERENCE_TSC:
         setup.privileges = TLFS_ACCESS_CLOCK | TLFS_ACCESS_TSC_PAGE;
