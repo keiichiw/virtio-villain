@@ -24,6 +24,7 @@
 #define AUTOENABLE UINT64_C(8)
 #define DIRECT (UINT64_C(1) << 12)
 #define MASKED (UINT64_C(1) << 16)
+#define AUTO_EOI (UINT64_C(1) << 17)
 #define TIMER_SINT (UINT64_C(1) << 16)
 #define TIMER_INTERVAL UINT64_C(100000)
 #define TIMER_TIMEOUT UINT64_C(5000000)
@@ -470,6 +471,25 @@ static void guest_state(void)
         CHECK(state->interrupt_time, deadline, >=);
         for (unsigned i = 0; i < 16; ++i)
             CHECK(*(volatile uint32_t *)(uintptr_t)(SCRATCH(0) + 256 * i), 0, ==);
+    } else if (state->scenario == TLFS_SINT_AUTO_EOI) {
+        struct timer_message *message = (void *)(uintptr_t)(SCRATCH(0) + 256);
+        apic_write(APIC_SPURIOUS, 0x1ff);
+        wrmsr(SIMP, SCRATCH(0) | ENABLE);
+        wrmsr(SCONTROL, ENABLE);
+        /* The first delivery without AutoEOI shows that the vector enters service. */
+        for (unsigned automatic = 0; automatic < 2; ++automatic) {
+            wrmsr(SINT0 + 1, TLFS_STATE_VECTOR | (automatic ? AUTO_EOI : 0));
+            state->interrupts = 0;
+            uint64_t deadline = rdmsr(CLOCK) + TIMER_INTERVAL;
+            wrmsr(COUNT0, deadline);
+            wrmsr(STIMER0, TIMER_SINT | ENABLE);
+            wait_interrupt(deadline + TIMER_TIMEOUT);
+            CHECK(state->interrupts, 1, ==);
+            CHECK(message->type, TIMER_MESSAGE, ==);
+            CHECK(state->in_service & IN_SERVICE, automatic ? 0 : IN_SERVICE, ==);
+            message->type = 0;
+            wrmsr(EOM, 0);
+        }
     } else {
         goto done;
     }
@@ -657,6 +677,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         __attribute__((fallthrough));
     case TLFS_TIMER_ONESHOT:
     case TLFS_TIMER_PERIODIC:
+    case TLFS_SINT_AUTO_EOI:
         setup.privileges = TLFS_ACCESS_TIMER | TLFS_ACCESS_SYNIC | TLFS_ACCESS_CLOCK;
         break;
     case TLFS_REFERENCE_TSC:

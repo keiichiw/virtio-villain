@@ -14,6 +14,7 @@ enum tlfs_state_case {
     TLFS_SPIN_WAIT, TLFS_FLUSH_SPACE, TLFS_FLUSH_LIST,
     TLFS_SYNIC_VERSION, TLFS_SYNIC_VERSION_READ_ONLY, TLFS_SYNIC_PAGE_DEFAULT,
     TLFS_SYNIC_PAGE_LOCAL, TLFS_EOM_READ, TLFS_TIMER_DIRECT,
+    TLFS_SINT_AUTO_EOI,
 };
 
 /* Guest RAM. The first 2 MiB are identity mapped for long mode scenarios. */
