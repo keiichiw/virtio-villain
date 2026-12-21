@@ -34,6 +34,7 @@ class ManualReinitTests(unittest.TestCase):
              "-o", str(cls.binary),
              str(ROOT / "selftest/virtio/test_reinit.c"),
              *(str(ROOT / src) for src in REINIT_SOURCES),
+             str(ROOT / "lib/rig/util.c"),
              str(ROOT / "lib/virtio/vring.c"),
              str(ROOT / "lib/virtio/vring_packed.c")],
             check=True, text=True)

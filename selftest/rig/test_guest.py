@@ -23,7 +23,9 @@ class GuestLibraryTests(unittest.TestCase):
             return subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
 
     def test_mmio_accessors_and_page_allocation(self):
-        result = self.build_and_run(ROOT / "selftest/rig/test_mmio.c")
+        result = self.build_and_run(ROOT / "selftest/rig/test_mmio.c",
+                                    ROOT / "lib/rig/platform.c",
+                                    ROOT / "lib/rig/util.c")
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertNotIn("[FAIL]", result.stdout)
 
@@ -35,7 +37,7 @@ class GuestLibraryTests(unittest.TestCase):
     def test_guest_catalog_io_pci_and_performance_helpers(self):
         result = self.build_and_run(*(ROOT / source for source in (
             "selftest/rig/test_guest_core.c", "lib/rig/io.c", "lib/rig/perf.c",
-            "lib/rig/pci.c", "lib/rig/clock.c")))
+            "lib/rig/pci.c", "lib/rig/pci_cap.c", "lib/rig/clock.c")))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_guest_pid1_mounts_and_shutdown(self):
@@ -46,7 +48,8 @@ class GuestLibraryTests(unittest.TestCase):
 
     def test_sources_use_the_suite_tag_and_require_it(self):
         with tempfile.TemporaryDirectory() as work:
-            for source in ("lib/rig/pci.c", "lib/rig/irq.c"):
+            for source in ("lib/rig/pci.c", "lib/rig/pci_cap.c",
+                           "lib/rig/irq.c", "lib/rig/util.c"):
                 subprocess.run(["cc", *FLAGS, "-c", "-o", str(Path(work) / "out.o"),
                                 str(ROOT / source)], check=True, capture_output=True)
                 if source == "lib/rig/irq.c":

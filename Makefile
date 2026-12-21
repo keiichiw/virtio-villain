@@ -84,13 +84,16 @@ VIRTIO_SRCS = bin/virtio/init.c lib/virtio/msix_helpers.c \
               lib/virtio/virtio_pci.c lib/virtio/virtio_mmio.c \
               lib/virtio/vring.c lib/virtio/vring_packed.c \
               $(wildcard tests/virtio/*/*.c) $(wildcard tests/virtio/*/fuzz/*.c) \
-              lib/rig/pci.c lib/rig/irq.c lib/rig/guest.c lib/rig/platform.c
+              lib/rig/pci.c lib/rig/pci_cap.c lib/rig/irq.c lib/rig/guest.c \
+              lib/rig/platform.c lib/rig/util.c
 VIRTIO_FUZZ_SRCS = bin/virtio/fuzz.c lib/virtio/virtio_pci.c \
-                   lib/virtio/vring.c lib/rig/pci.c lib/rig/guest.c
+                   lib/virtio/vring.c lib/rig/pci.c lib/rig/pci_cap.c \
+                   lib/rig/guest.c lib/rig/platform.c lib/rig/util.c
 VIRTIO_PERF_SRCS = bin/virtio/perf.c lib/virtio/perf_engine.c \
                    lib/virtio/virtio_pci.c lib/virtio/vring.c \
-                   lib/virtio/vring_packed.c lib/rig/pci.c lib/rig/guest.c \
-                   lib/rig/perf.c lib/rig/clock.c
+                   lib/virtio/vring_packed.c lib/rig/pci.c lib/rig/pci_cap.c \
+                   lib/rig/guest.c lib/rig/perf.c lib/rig/clock.c \
+                   lib/rig/platform.c lib/rig/util.c
 $(eval $(call rig_guest,$(VIRTIO_TARGET)/init,$(VIRTIO_OBJDIR),$(VIRTIO_SRCS),$(VIRTIO_CPPFLAGS)))
 $(eval $(call rig_guest,$(VIRTIO_TARGET)/fuzz,$(VIRTIO_OBJDIR)/fuzz,$(VIRTIO_FUZZ_SRCS),$(VIRTIO_CPPFLAGS)))
 $(eval $(call rig_guest,$(VIRTIO_TARGET)/perf,$(VIRTIO_OBJDIR)/perf,$(VIRTIO_PERF_SRCS),$(VIRTIO_CPPFLAGS)))
@@ -115,9 +118,11 @@ selftest-virtio: selftest/virtio/test_lib
 
 selftest/virtio/test_lib: selftest/virtio/test_lib.c $(wildcard include/virtio/*.h) \
                         $(wildcard include/rig/*.h) lib/virtio/perf_engine.c \
-                        lib/virtio/vring.c lib/virtio/vring_packed.c lib/rig/perf.c
+                        lib/virtio/vring.c lib/virtio/vring_packed.c lib/rig/perf.c \
+                        lib/rig/platform.c lib/rig/util.c
 	$(Q)$(CC) -O2 -Wall -Wextra $(VIRTIO_CPPFLAGS) -o $@ selftest/virtio/test_lib.c \
-	  lib/virtio/perf_engine.c lib/virtio/vring.c lib/virtio/vring_packed.c lib/rig/perf.c
+	  lib/virtio/perf_engine.c lib/virtio/vring.c lib/virtio/vring_packed.c \
+	  lib/rig/perf.c lib/rig/platform.c lib/rig/util.c
 
 lint-virtio:
 	$(Q)flake8 lib/python/virtio selftest/virtio tests/virtio

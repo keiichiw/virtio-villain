@@ -19,7 +19,8 @@ class NetRxTests(unittest.TestCase):
                 ["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-ffunction-sections",
                  "-I", str(ROOT / "include"), '-DRIG_TAG="vv"',
                  "-Wl,--gc-sections,--wrap=usleep", "-o", str(binary),
-                 str(ROOT / "selftest/virtio/test_net_rx.c")],
+                 str(ROOT / "selftest/virtio/test_net_rx.c"),
+                 str(ROOT / "lib/rig/util.c")],
                 check=True, capture_output=True, text=True)
             result = subprocess.run([str(binary)], capture_output=True, text=True,
                                     timeout=30)

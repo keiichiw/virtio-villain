@@ -304,7 +304,8 @@ class GuestHelperTests(unittest.TestCase):
     def test_iomem_ecam_and_checksum_helpers(self):
         sources = ["selftest/machine/test_guest.c", "lib/machine/pci.c", "lib/machine/acpi.c",
                    "lib/machine/acpidbg.c", "lib/machine/aml.c", "lib/machine/device.c",
-                   "lib/machine/resource.c", "lib/rig/pci.c"]
+                   "lib/machine/resource.c", "lib/rig/pci.c", "lib/rig/pci_cap.c",
+                   "lib/rig/platform.c", "lib/rig/util.c"]
         with tempfile.TemporaryDirectory() as work:
             binary = Path(work) / "test"
             subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "include"),

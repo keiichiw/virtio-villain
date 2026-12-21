@@ -132,7 +132,8 @@ class BootPciTests(unittest.TestCase):
              "-I", str(ROOT / "include"), '-DRIG_TAG="vv"',
              "-Wl,--gc-sections,--wrap=fopen,--wrap=opendir",
              "-o", str(cls.binary), str(ROOT / "selftest/virtio/test_boot_pci.c"),
-             str(ROOT / "lib/virtio/virtio_pci.c"), str(ROOT / "lib/rig/pci.c")],
+             str(ROOT / "lib/virtio/virtio_pci.c"), str(ROOT / "lib/rig/pci.c"),
+             str(ROOT / "lib/rig/pci_cap.c"), str(ROOT / "lib/rig/util.c")],
             check=True, capture_output=True, text=True)
 
     def discover(self, cmdline, devices, expected, skip="-"):

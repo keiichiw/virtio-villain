@@ -23,7 +23,9 @@ class ResetTests(unittest.TestCase):
              "-Wl,--gc-sections,--wrap=usleep,--wrap=pread,--wrap=virtio_pci_kick",
              "-o", str(cls.binary), str(ROOT / "selftest/virtio/test_reset.c"),
              str(ROOT / "lib/virtio/virtio_pci.c"), str(ROOT / "lib/virtio/vring.c"),
-             str(ROOT / "lib/virtio/vring_packed.c")],
+             str(ROOT / "lib/virtio/vring_packed.c"),
+             str(ROOT / "lib/rig/util.c"),
+             str(ROOT / "lib/rig/platform.c")],
             check=True, text=True)
 
     def check_scenario(self, scenario):

@@ -256,11 +256,11 @@ includes the headers it needs and compiles the listed sources itself.
 
 | Header | Source | Provides |
 | --- | --- | --- |
-| `rig/util.h` | `lib/rig/platform.c` for the top of guest memory | Locked page allocation, physical addresses, RAM ranges, `rig_log` and `rig_die` |
+| `rig/util.h` | `lib/rig/util.c`, `lib/rig/platform.c` | Locked page allocation, physical addresses, RAM ranges, `rig_log` and `rig_die` (suites may link an alternative memory implementation) |
 | `rig/guest.h` | `lib/rig/guest.c` | PID 1 checks, filesystem mounts and shutdown |
 | `rig/catalog.h` | | Registry entries and plain or terminal formatted catalogs |
 | `rig/mmio.h` | | MMIO accessors and physical memory mapping |
-| `rig/pci.h` | `lib/rig/pci.c` | PCI discovery, rescan, bounded capability iteration, checked config I/O, BAR mapping and MSI-X table and PBA access |
+| `rig/pci.h` | `lib/rig/pci.c`, `lib/rig/pci_cap.c` | PCI discovery, rescan, bounded capability iteration, checked config I/O, BAR mapping and MSI-X table and PBA access |
 | `rig/platform.h` | `lib/rig/platform.c` | Platform memory resources and the unbacked range above RAM. Device tree compatibility, address cells and bus address translation |
 | `rig/io.h` | `lib/rig/io.c` | Checked ioctls, descriptor closure and descriptor flag validation |
 | `rig/perf.h` | `lib/rig/perf.c` | Request accounting and performance state |

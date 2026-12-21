@@ -46,7 +46,9 @@ class ConsoleMultiportTests(unittest.TestCase):
              "-o", str(cls.binary),
              str(ROOT / "selftest/virtio/test_console.c"),
              *(str(ROOT / src) for src in MULTIPORT_SOURCES),
-             str(ROOT / "lib/virtio/vring.c")],
+             str(ROOT / "lib/virtio/vring.c"),
+             str(ROOT / "lib/rig/util.c"),
+             str(ROOT / "lib/rig/platform.c")],
             check=True, capture_output=True, text=True)
 
     def check_scenario(self, scenario):
