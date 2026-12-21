@@ -178,7 +178,7 @@ void virtio_pci_reset(struct virtio_dev *dev);
 
 /*
  * Read the maximum queue size advertised by the device for queue
- * (spec 4.1.4.3.2) and clamp max_size to it. Returns 0 if the queue
+ * (spec 4.1.4.3) and clamp max_size to it. Returns 0 if the queue
  * is unavailable (queue_size == 0).
  */
 static inline uint16_t virtio_pci_queue_size_clamp(struct virtio_dev *dev,
