@@ -80,7 +80,8 @@ HELP_LINES += "clean-virtio: Remove generated Virtio outputs"
 VIRTIO_TARGET = $(TARGET)/virtio
 VIRTIO_OBJDIR = $(VIRTIO_TARGET)/obj
 VIRTIO_CPPFLAGS = -I include -DRIG_TAG='"vv"'
-VIRTIO_SRCS = bin/virtio/init.c lib/virtio/msix_helpers.c \
+VIRTIO_SRCS = bin/virtio/init.c lib/virtio/dispatch.c \
+              lib/virtio/msix_helpers.c \
               lib/virtio/virtio_pci.c lib/virtio/virtio_mmio.c \
               lib/virtio/vring.c lib/virtio/vring_packed.c \
               $(wildcard tests/virtio/*/*.c) $(wildcard tests/virtio/*/fuzz/*.c) \

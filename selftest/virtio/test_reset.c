@@ -251,14 +251,14 @@ int main(int argc, char **argv)
     }
     if (!strcmp(scenario, "xfail")) {
         struct test_entry test = {.flags = TEST_FLAG_XFAIL};
-        assert(apply_xfail(&test, TEST_PASS) == TEST_XPASS);
-        assert(apply_xfail(&test, TEST_FAIL) == TEST_XFAIL);
-        assert(apply_xfail(&test, TEST_WEDGED) == TEST_XFAIL);
-        assert(apply_xfail(&test, TEST_REJECT) == TEST_REJECT);
-        assert(apply_xfail(&test, TEST_SKIP) == TEST_SKIP);
+        assert(virtio_apply_xfail(&test, TEST_PASS) == TEST_XPASS);
+        assert(virtio_apply_xfail(&test, TEST_FAIL) == TEST_XFAIL);
+        assert(virtio_apply_xfail(&test, TEST_WEDGED) == TEST_XFAIL);
+        assert(virtio_apply_xfail(&test, TEST_REJECT) == TEST_REJECT);
+        assert(virtio_apply_xfail(&test, TEST_SKIP) == TEST_SKIP);
         test.flags = 0;
-        assert(apply_xfail(&test, TEST_FAIL) == TEST_FAIL);
-        assert(apply_xfail(&test, TEST_PASS) == TEST_PASS);
+        assert(virtio_apply_xfail(&test, TEST_FAIL) == TEST_FAIL);
+        assert(virtio_apply_xfail(&test, TEST_PASS) == TEST_PASS);
         return 0;
     }
     if (!strncmp(scenario, "packed-", 7)) {
