@@ -26,6 +26,7 @@
 #define LOCAL_FLUSH UINT32_C(2)
 #define REMOTE_FLUSH UINT32_C(4)
 #define NEVER_NOTIFY UINT32_C(0xffffffff)
+#define CALL_FLUSH_SPACE UINT64_C(0x0002)
 #define CALL_SPIN_WAIT UINT64_C(0x0008)
 #define CALL_FAST (UINT64_C(1) << 16)
 #define APIC_BASE UINT32_C(0xfee00000)
@@ -36,6 +37,7 @@
 #define OS_ID UINT64_C(0x8100000000000001)
 #define SCRATCH(page) ((uint64_t)TLFS_STATE_SCRATCH + (page) * TLFS_STATE_PAGE)
 #define FLUSH_VA UINT64_C(0x200000)
+#define MARKER(index) (UINT64_C(0x544c465300000000) + (index))
 #define ADDRESS UINT64_C(0xfffffffffffff000)
 #define FIELD(name) (TLFS_STATE_DATA + offsetof(struct tlfs_state, name))
 
@@ -400,6 +402,28 @@ static void guest_state(void)
     } else if (state->scenario == TLFS_SPIN_WAIT) {
         ENABLE_HYPERCALLS();
         CHECK(hypercall(CALL_SPIN_WAIT | CALL_FAST, 1) & 0xffff, 0, ==);
+    } else if (state->scenario == TLFS_FLUSH_SPACE) {
+        volatile uint64_t *pte = (void *)(uintptr_t)TLFS_STATE_PT;
+        volatile uint64_t *input = (void *)(uintptr_t)SCRATCH(1);
+        ENABLE_HYPERCALLS();
+        for (unsigned i = 0; i < 4; ++i)
+            *(volatile uint64_t *)(uintptr_t)SCRATCH(2 + i) = MARKER(i);
+        for (unsigned i = 0; i < 2; ++i) {
+            pte[i] = SCRATCH(2 + i) | 3;
+            CHECK(*(volatile uint64_t *)(uintptr_t)(FLUSH_VA + i * TLFS_STATE_PAGE), MARKER(i), ==);
+        }
+        /* The old translations may stay cached until the flush returns. */
+        for (unsigned i = 0; i < 2; ++i)
+            pte[i] = SCRATCH(4 + i) | 3;
+        /* Address space, flags and the processor mask of VP0. */
+        input[0] = TLFS_STATE_BASE;
+        input[1] = 0;
+        input[2] = 1;
+        uint64_t result = hypercall(CALL_FLUSH_SPACE, SCRATCH(1));
+        CHECK(result & 0xffff, 0, ==);
+        for (unsigned i = 0; i < 2; ++i)
+            CHECK(*(volatile uint64_t *)(uintptr_t)(FLUSH_VA + i * TLFS_STATE_PAGE),
+                  MARKER(2 + i), ==);
     } else {
         goto done;
     }
@@ -555,6 +579,10 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_SPIN_WAIT:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_SPIN_WAIT;
+        break;
+    case TLFS_FLUSH_SPACE:
+        setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
+        setup.hypercalls = TLFS_CALL_FLUSH;
         break;
     case TLFS_CLOCK_PROGRESS:
     case TLFS_CLOCK_READ_ONLY:
