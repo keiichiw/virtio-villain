@@ -28,7 +28,7 @@
 #define PAGE_A ((uint64_t)TLFS_STATE_DATA + TLFS_STATE_PAGE)
 #define PAGE_B (PAGE_A + TLFS_STATE_PAGE)
 
-enum { COMPLETE = 1, CHECK_FAILED, FEATURE_MISSING, CLOCK_UNAVAILABLE, CLOCK_WRITE };
+enum { COMPLETE = 1, CHECK_FAILED, FEATURE_MISSING, CLOCK_UNAVAILABLE, GP_EXPECTED, GP_MISSING };
 
 struct timer_message {
     volatile uint32_t type;
@@ -93,6 +93,14 @@ static uint32_t required(enum tlfs_state_case scenario)
         state->status = CHECK_FAILED;                        \
         goto done;                                           \
     }                                                        \
+} while (0)
+
+/* Reached only when the access that should raise #GP completed. */
+#define GP_MISSED(value) do {                                 \
+    ++state->step;                                           \
+    state->actual = (value);                                 \
+    state->status = GP_MISSING;                              \
+    goto done;                                               \
 } while (0)
 
 extern const uint8_t __start_tlfs_state_code[], __stop_tlfs_state_code[];
@@ -162,9 +170,9 @@ static void guest_state(void)
             CHECK(rdmsr(STIMER0 + 2 * i), 0, ==);
     } else if (state->scenario == TLFS_CLOCK_READ_ONLY) {
         uint64_t value = rdmsr(CLOCK);
-        state->status = CLOCK_WRITE;
+        state->status = GP_EXPECTED;
         wrmsr(CLOCK, value);
-        CHECK(0, 1, ==);
+        GP_MISSED(value);
     } else if (state->scenario == TLFS_HYPERCALL_SHARED) {
         if (state->vp == 0) {
             wrmsr(TLFS_HV_MSR_GUEST_OS_ID, OS_ID);
@@ -271,15 +279,43 @@ done:
     __asm__ volatile ("outb %%al, %0; hlt" :: "i"(TLFS_EXIT_PORT) : "memory");
 }
 
+static void gate64(uint64_t *idt, unsigned vector, uint64_t handler)
+{
+    idt[2 * vector] = (handler & 0xffff) | (UINT64_C(0x08) << 16) | (UINT64_C(0x8e) << 40) |
+                      ((handler >> 16 & 0xffff) << 48);
+    idt[2 * vector + 1] = handler >> 32;
+}
+
 test_result_t tlfs_prepare_state(void *memory, enum tlfs_state_case scenario, uint32_t features)
 {
-    size_t size = (uintptr_t)__stop_tlfs_state_code - (uintptr_t)__start_tlfs_state_code;
-    size_t gp_size = (uintptr_t)__stop_tlfs_state_gp - (uintptr_t)__start_tlfs_state_gp;
-    if (size + gp_size > TLFS_STATE_PAGE) {
-        fprintf(stderr, "TLFS state guest code is too large: %zu + %zu\n", size, gp_size);
+    enum { STATE, GP, SECTIONS };
+    const uint8_t *start[] = {__start_tlfs_state_code, __start_tlfs_state_gp};
+    const uint8_t *stop[] = {__stop_tlfs_state_code, __stop_tlfs_state_gp};
+    uint64_t address[SECTIONS], next = TLFS_STATE_CODE;
+    for (unsigned i = 0; i < SECTIONS; ++i) {
+        address[i] = next;
+        next = (next + (uint64_t)(stop[i] - start[i]) + 15) & ~UINT64_C(15);
+    }
+    /* Exception stubs report their vector. */
+    uint64_t stubs = next;
+    if (stubs + 32 * 8 > TLFS_STATE_CODE + TLFS_STATE_PAGE) {
+        fprintf(stderr, "TLFS state guest code is too large: %" PRIu64 " bytes\n",
+                stubs + 32 * 8 - TLFS_STATE_CODE);
         return TEST_INFRA;
     }
     uint8_t *base = memory;
+    for (unsigned i = 0; i < SECTIONS; ++i)
+        memcpy(base + address[i] - TLFS_STATE_BASE, start[i], (size_t)(stop[i] - start[i]));
+    for (unsigned vector = 0; vector < 32; ++vector) {
+        const uint8_t fault[] = {0xb0, (uint8_t)vector, 0xe6, TLFS_STATE_FAULT_PORT, 0xf4};
+        memcpy(base + stubs + 8 * vector - TLFS_STATE_BASE, fault, sizeof(fault));
+    }
+    uint64_t *idt = (void *)(base + TLFS_STATE_IDT - TLFS_STATE_BASE);
+    for (unsigned vector = 0; vector < 32; ++vector)
+        gate64(idt, vector, vector == 13 ? address[GP] : stubs + 8 * vector);
+    uint64_t *gdt = (void *)(base + TLFS_STATE_GDT - TLFS_STATE_BASE);
+    gdt[1] = UINT64_C(0x00af9b000000ffff);
+    gdt[2] = UINT64_C(0x00cf93000000ffff);
     uint64_t *tables = memory;
     tables[0] = (TLFS_STATE_BASE + TLFS_STATE_PAGE) | 3;
     tables[512] = (TLFS_STATE_BASE + 2 * TLFS_STATE_PAGE) | 3;
@@ -287,45 +323,40 @@ test_result_t tlfs_prepare_state(void *memory, enum tlfs_state_case scenario, ui
     tables[512 + (APIC_BASE >> 30)] = (TLFS_STATE_BASE + 9 * TLFS_STATE_PAGE) | 3;
     uint64_t *apic_table = (void *)(base + 9 * TLFS_STATE_PAGE);
     apic_table[(APIC_BASE >> 21) & 511] = APIC_BASE | 0x9b;
-    memcpy(base + TLFS_STATE_CODE - TLFS_STATE_BASE, __start_tlfs_state_code, size);
-    uint64_t handler = TLFS_STATE_CODE + TLFS_STATE_PAGE - gp_size;
-    memcpy(base + handler - TLFS_STATE_BASE, __start_tlfs_state_gp, gp_size);
-    uint64_t *idt = (void *)(base + TLFS_STATE_IDT - TLFS_STATE_BASE);
-    idt[2 * 13] = (handler & 0xffff) | UINT64_C(0x8e0000080000) | ((handler >> 16) << 48);
-    uint64_t *gdt = (void *)(base + TLFS_STATE_GDT - TLFS_STATE_BASE);
-    gdt[1] = UINT64_C(0x00af9b000000ffff);
-    gdt[2] = UINT64_C(0x00cf93000000ffff);
     struct tlfs_state *state = (void *)(base + TLFS_STATE_DATA - TLFS_STATE_BASE);
     state->scenario = scenario;
     state->features = features;
     return TEST_PASS;
 }
 
-test_result_t tlfs_finish_state(void *memory, unsigned port)
+test_result_t tlfs_finish_state(void *memory, unsigned port, uint8_t value)
 {
     struct tlfs_state *state = (void *)((uint8_t *)memory + TLFS_STATE_DATA - TLFS_STATE_BASE);
-    if (port == TLFS_STATE_GP_PORT && state->scenario == TLFS_CLOCK_READ_ONLY &&
-        state->status == CLOCK_WRITE)
+    if (port == TLFS_STATE_GP_PORT && state->status == GP_EXPECTED)
         return TEST_PASS;
+    if (port == TLFS_STATE_GP_PORT)
+        TFAIL("unexpected TLFS guest #GP after check %u", state->step);
+    if (port == TLFS_STATE_FAULT_PORT)
+        TFAIL("unexpected TLFS guest exception %u after check %u", value, state->step);
     if (port != TLFS_EXIT_PORT)
-        TFAIL("unexpected TLFS guest exception at check %u", state->step);
-    if (state->status == COMPLETE)
+        TINFRA("unexpected TLFS guest I/O port 0x%x", port);
+    switch (state->status) {
+    case COMPLETE:
         return TEST_PASS;
-    if (state->status == FEATURE_MISSING) {
-        printf("tlfs-skip required CPUID mask 0x%" PRIx64 ", advertised 0x%" PRIx64 "\n",
-               state->expected, state->actual);
-        return TEST_SKIP;
+    case FEATURE_MISSING:
+        TSKIP("required CPUID mask 0x%" PRIx64 ", advertised 0x%" PRIx64,
+              state->expected, state->actual);
+    case CLOCK_UNAVAILABLE:
+        TSKIP("reference TSC sequence is zero, use the reference counter MSR");
+    case GP_MISSING:
+        TFAIL("VP%u check %u: expected #GP, the access completed with 0x%" PRIx64,
+              state->vp, state->step, state->actual);
+    case CHECK_FAILED:
+        TFAIL("VP%u check %u: actual=0x%" PRIx64 " expected=0x%" PRIx64,
+              state->vp, state->step, state->actual, state->expected);
+    default:
+        TINFRA("TLFS guest exited without a result: status=%u", state->status);
     }
-    if (state->status == CLOCK_UNAVAILABLE) {
-        puts("tlfs-skip reference TSC sequence is zero, use the reference counter MSR");
-        return TEST_SKIP;
-    }
-    if (state->status != CHECK_FAILED) {
-        fprintf(stderr, "TLFS guest exited without a result: status=%u\n", state->status);
-        return TEST_INFRA;
-    }
-    TFAIL("VP%u check %u: actual=0x%" PRIx64 " expected=0x%" PRIx64,
-          state->vp, state->step, state->actual, state->expected);
 }
 
 test_result_t tlfs_run_state(enum tlfs_state_case scenario)

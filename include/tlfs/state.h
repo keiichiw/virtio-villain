@@ -17,11 +17,13 @@ enum {
     TLFS_STATE_BASE = 0x10000,
     TLFS_STATE_CODE = TLFS_STATE_BASE + 3 * TLFS_STATE_PAGE,
     TLFS_STATE_IDT = TLFS_STATE_BASE + 4 * TLFS_STATE_PAGE,
-    TLFS_STATE_GDT = TLFS_STATE_IDT + 256,
+    TLFS_STATE_IDT_LIMIT = 32 * 16 - 1,
+    TLFS_STATE_GDT = TLFS_STATE_IDT + TLFS_STATE_PAGE / 2,
     TLFS_STATE_STACK = TLFS_STATE_BASE + 6 * TLFS_STATE_PAGE,
     TLFS_STATE_DATA = TLFS_STATE_STACK,
     TLFS_STATE_SIZE = 10 * TLFS_STATE_PAGE,
     TLFS_STATE_GP_PORT = TLFS_EXIT_PORT + 1,
+    TLFS_STATE_FAULT_PORT = TLFS_EXIT_PORT + 2,
 };
 
 #define TLFS_ACCESS_CLOCK (1U << 1)
@@ -44,6 +46,6 @@ struct tlfs_state {
 test_result_t tlfs_run_state(enum tlfs_state_case scenario);
 test_result_t tlfs_execute_state(enum tlfs_state_case scenario, uint32_t features, unsigned vps);
 test_result_t tlfs_prepare_state(void *memory, enum tlfs_state_case scenario, uint32_t features);
-test_result_t tlfs_finish_state(void *memory, unsigned port);
+test_result_t tlfs_finish_state(void *memory, unsigned port, uint8_t value);
 
 #endif

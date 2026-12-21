@@ -104,7 +104,7 @@ static test_result_t run_state_vp(int vp, unsigned index, bool start_ap, void *m
         {.name = MSHV_LDTR, .value.segment = {.limit = 0xffff, .attributes = 0x82}},
         {.name = MSHV_TR, .value.segment = {.limit = 0xffff, .selector = 24, .attributes = 0x8b}},
         {.name = MSHV_GDTR, .value.table = {.limit = 23, .base = TLFS_STATE_GDT}},
-        {.name = MSHV_IDTR, .value.table = {.limit = 14 * 16 - 1, .base = TLFS_STATE_IDT}},
+        {.name = MSHV_IDTR, .value.table = {.limit = TLFS_STATE_IDT_LIMIT, .base = TLFS_STATE_IDT}},
         {.name = MSHV_RIP, .value.reg64 = TLFS_STATE_CODE},
         {.name = MSHV_RSP, .value.reg64 = TLFS_STATE_STACK - 8},
         {.name = MSHV_RFLAGS, .value.reg64 = 2},
@@ -131,7 +131,7 @@ static test_result_t run_state_vp(int vp, unsigned index, bool start_ap, void *m
     memcpy(&io, message.payload, sizeof(io));
     if (io.header.intercept_access_type != HV_INTERCEPT_ACCESS_WRITE || (io.access_info & 0x1f) != 1)
         TFAIL("unexpected TLFS state I/O intercept: port=0x%x", io.port_number);
-    return tlfs_finish_state(memory, io.port_number);
+    return tlfs_finish_state(memory, io.port_number, (uint8_t)io.rax);
 }
 
 test_result_t tlfs_execute_state(enum tlfs_state_case scenario, uint32_t features, unsigned vps)
@@ -180,7 +180,7 @@ test_result_t tlfs_execute_state(enum tlfs_state_case scenario, uint32_t feature
                           "map TLFS state guest RAM", 0) != TEST_PASS)
         goto out;
     mapped = 1;
-    for (unsigned port = TLFS_EXIT_PORT; port <= TLFS_STATE_GP_PORT; ++port) {
+    for (unsigned port = TLFS_EXIT_PORT; port <= TLFS_STATE_FAULT_PORT; ++port) {
         struct mshv_install_intercept intercept = {
             .access_type_mask = HV_INTERCEPT_ACCESS_MASK_READ | HV_INTERCEPT_ACCESS_MASK_WRITE,
             .intercept_type = HV_INTERCEPT_TYPE_X64_IO_PORT,

@@ -23,7 +23,7 @@ from tlfs.suite import ROOT, build, tests
 class CatalogTests(unittest.TestCase):
     @unittest.skipUnless(platform.machine() == "x86_64" and shutil.which("gcc")
                          and shutil.which("objdump"), "x86_64 build tools required")
-    def test_state_guest_fits_one_page_without_external_relocations(self):
+    def test_state_guest_code_has_no_external_relocations(self):
         sections = ("tlfs_state_code", "tlfs_state_gp")
         with tempfile.TemporaryDirectory() as work:
             obj = Path(work) / "state.o"
@@ -31,15 +31,27 @@ class CatalogTests(unittest.TestCase):
                             "-I", str(ROOT / "include"), "-c", str(ROOT / "lib/tlfs/state.c"),
                             "-o", str(obj)], check=True)
             table = subprocess.check_output(["objdump", "-h", obj], text=True)
-            sizes = {fields[1]: int(fields[2], 16) for line in table.splitlines()
+            found = {fields[1] for line in table.splitlines()
                      if len(fields := line.split()) > 2 and fields[1] in sections}
-            self.assertEqual(set(sizes), set(sections))
-            self.assertLessEqual(sum(sizes.values()), 4096)
+            self.assertEqual(found, set(sections))
             for section in sections:
                 with self.subTest(section=section):
                     relocations = subprocess.check_output(
                         ["objdump", "-r", "-j", section, obj], text=True)
                     self.assertNotIn("RELOCATION RECORDS", relocations)
+
+    @unittest.skipUnless(platform.machine() == "x86_64" and shutil.which("gcc"),
+                         "x86_64 compiler required")
+    def test_every_state_case_fits_and_only_gp_satisfies_an_expected_gp(self):
+        cases = [str(path) for path in sorted((ROOT / "tests/tlfs/common").glob("*.c"))
+                 if "tlfs_run_state" in path.read_text()]
+        with tempfile.TemporaryDirectory() as work:
+            binary = Path(work) / "test-state"
+            subprocess.run(["gcc", "-O2", "-Wall", "-Wextra", "-Werror",
+                            "-I", str(ROOT / "include"), "-o", str(binary),
+                            str(ROOT / "selftest/tlfs/test_state.c"), *cases], check=True)
+            result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_help_lists_provider_with_options_for_the_selected_provider(self):
         for options, firmware in (([], False), (["--provider", "mshv"], True)):

@@ -250,7 +250,7 @@ static test_result_t run_state_vp(int vcpu, void *memory, int run_size, uint32_t
     sregs.gdt.base = TLFS_STATE_GDT;
     sregs.gdt.limit = 23;
     sregs.idt.base = TLFS_STATE_IDT;
-    sregs.idt.limit = 14 * 16 - 1;
+    sregs.idt.limit = TLFS_STATE_IDT_LIMIT;
     sregs.cr0 = 0x80010033;
     sregs.cr3 = TLFS_STATE_BASE;
     sregs.cr4 = 0x20;
@@ -276,7 +276,8 @@ static test_result_t run_state_vp(int vcpu, void *memory, int run_size, uint32_t
             continue;
         if (run->exit_reason == KVM_EXIT_IO && run->io.direction == KVM_EXIT_IO_OUT &&
             run->io.size == 1 && run->io.count == 1) {
-            result = tlfs_finish_state(memory, run->io.port);
+            uint8_t value = *((uint8_t *)run + run->io.data_offset);
+            result = tlfs_finish_state(memory, run->io.port, value);
             goto out;
         }
         printf("tlfs-fail missing state completion: KVM exit=%u\n", run->exit_reason);
