@@ -541,6 +541,12 @@ static void guest_state(void)
                 break;
         }
         CHECK(current, first, >);
+    } else if (state->scenario == TLFS_TSC_PAGE_CONTROL) {
+        CHECK(rdmsr(TSC_PAGE), 0, ==);
+        wrmsr(TSC_PAGE, SCRATCH(0) | ENABLE);
+        CHECK(rdmsr(TSC_PAGE), SCRATCH(0) | ENABLE, ==);
+        wrmsr(TSC_PAGE, SCRATCH(0));
+        CHECK(rdmsr(TSC_PAGE), SCRATCH(0), ==);
     } else {
         goto done;
     }
@@ -741,6 +747,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         setup.privileges = TLFS_ACCESS_VP_RUNTIME | TLFS_ACCESS_CLOCK;
         break;
     case TLFS_REFERENCE_TSC:
+    case TLFS_TSC_PAGE_CONTROL:
         setup.privileges = TLFS_ACCESS_CLOCK | TLFS_ACCESS_TSC_PAGE;
         break;
     }
