@@ -86,27 +86,29 @@ test_result_t tlfs_probe(enum tlfs_instruction instruction, struct tlfs_register
     return unmap == TEST_PASS && cleanup == TEST_PASS ? result : TEST_INFRA;
 }
 
-static test_result_t run_state_vp(int vp, unsigned index, bool start_ap, void *memory)
+static test_result_t run_state_vp(int vp, unsigned index, bool start_ap, void *memory,
+                                  const struct tlfs_state_entry *entry)
 {
+    const uint16_t code = entry->long_mode ? 0xa09b : 0xc09b;
     const struct hv_register_assoc initial[] = {
-        {.name = MSHV_CR3, .value.reg64 = TLFS_STATE_BASE},
-        {.name = MSHV_CR4, .value.reg64 = 0x20},
-        {.name = MSHV_EFER, .value.reg64 = 0x500},
-        {.name = MSHV_CR0, .value.reg64 = 0x80010033},
+        {.name = MSHV_CR3, .value.reg64 = entry->cr3},
+        {.name = MSHV_CR4, .value.reg64 = entry->cr4},
+        {.name = MSHV_EFER, .value.reg64 = entry->efer},
+        {.name = MSHV_CR0, .value.reg64 = entry->cr0},
         {.name = MSHV_CS, .value.segment = {
-            .limit = UINT32_MAX, .selector = 8, .attributes = 0xa09b}},
+            .limit = UINT32_MAX, .selector = entry->code, .attributes = code}},
         {.name = MSHV_SS, .value.segment = {
-            .limit = UINT32_MAX, .selector = 16, .attributes = 0xc093}},
+            .limit = UINT32_MAX, .selector = entry->data, .attributes = 0xc093}},
         {.name = MSHV_DS, .value.segment = {
-            .limit = UINT32_MAX, .selector = 16, .attributes = 0xc093}},
+            .limit = UINT32_MAX, .selector = entry->data, .attributes = 0xc093}},
         {.name = MSHV_ES, .value.segment = {
-            .limit = UINT32_MAX, .selector = 16, .attributes = 0xc093}},
+            .limit = UINT32_MAX, .selector = entry->data, .attributes = 0xc093}},
         {.name = MSHV_LDTR, .value.segment = {.limit = 0xffff, .attributes = 0x82}},
         {.name = MSHV_TR, .value.segment = {.limit = 0xffff, .selector = 24, .attributes = 0x8b}},
-        {.name = MSHV_GDTR, .value.table = {.limit = 23, .base = TLFS_STATE_GDT}},
-        {.name = MSHV_IDTR, .value.table = {.limit = TLFS_STATE_IDT_LIMIT, .base = TLFS_STATE_IDT}},
-        {.name = MSHV_RIP, .value.reg64 = TLFS_STATE_CODE},
-        {.name = MSHV_RSP, .value.reg64 = TLFS_STATE_STACK - 8},
+        {.name = MSHV_GDTR, .value.table = {.limit = entry->gdt_limit, .base = entry->gdt}},
+        {.name = MSHV_IDTR, .value.table = {.limit = entry->idt_limit, .base = entry->idt}},
+        {.name = MSHV_RIP, .value.reg64 = entry->rip},
+        {.name = MSHV_RSP, .value.reg64 = entry->rsp},
         {.name = MSHV_RFLAGS, .value.reg64 = 2},
     };
     if (mshv_set_registers(vp, index, initial, sizeof(initial) / sizeof(*initial)) != TEST_PASS)
@@ -185,7 +187,8 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
         perror("mmap MSHV state guest memory");
         goto out;
     }
-    if (tlfs_prepare_state(memory, setup) != TEST_PASS)
+    struct tlfs_state_entry entry;
+    if (tlfs_prepare_state(memory, setup, &entry) != TEST_PASS)
         goto out;
     struct mshv_user_mem_region region = {
         .size = TLFS_STATE_SIZE, .guest_pfn = TLFS_STATE_BASE / TLFS_STATE_PAGE,
@@ -210,7 +213,8 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
     for (unsigned i = 0; i < setup->vps; ++i) {
         state->vp = i;
         state->status = state->step = 0;
-        result = run_state_vp(i == 0 ? fixture.vp : sibling, i, i != 0 && flags != 0, memory);
+        result = run_state_vp(i == 0 ? fixture.vp : sibling, i, i != 0 && flags != 0, memory,
+                              &entry);
         if (result != TEST_PASS)
             break;
     }

@@ -2,6 +2,7 @@
 #ifndef TLFS_STATE_H
 #define TLFS_STATE_H
 
+#include <stdbool.h>
 #include "tlfs/guest.h"
 
 enum tlfs_state_case {
@@ -12,14 +13,14 @@ enum tlfs_state_case {
     TLFS_TIMER_ONESHOT, TLFS_TIMER_PERIODIC, TLFS_REFERENCE_TSC,
 };
 
-/* Guest RAM. The first 2 MiB are identity mapped. */
+/* Guest RAM. The first 2 MiB are identity mapped for long mode scenarios. */
 enum {
     TLFS_STATE_PAGE = 4096,
     TLFS_STATE_BASE = 0x10000,
     TLFS_STATE_PT = TLFS_STATE_BASE + 3 * TLFS_STATE_PAGE,
     TLFS_STATE_IDT = TLFS_STATE_BASE + 5 * TLFS_STATE_PAGE,
-    TLFS_STATE_IDT_LIMIT = 256 * 16 - 1,
     TLFS_STATE_GDT = TLFS_STATE_BASE + 6 * TLFS_STATE_PAGE,
+    TLFS_STATE_IDT32 = TLFS_STATE_GDT + TLFS_STATE_PAGE / 2,
     TLFS_STATE_STACK = TLFS_STATE_BASE + 8 * TLFS_STATE_PAGE,
     TLFS_STATE_DATA = TLFS_STATE_STACK,
     TLFS_STATE_SCRATCH = TLFS_STATE_DATA + TLFS_STATE_PAGE,
@@ -52,6 +53,14 @@ struct tlfs_state_setup {
     uint32_t features;
     uint32_t hypercalls;
     unsigned vps;
+    bool protected_mode;
+};
+
+/* Initial VP state. Protected mode entries run flat 32 bit code without paging. */
+struct tlfs_state_entry {
+    uint64_t rip, rsp, cr0, cr3, cr4, efer, gdt, idt;
+    uint16_t gdt_limit, idt_limit, code, data;
+    bool long_mode;
 };
 
 struct tlfs_state {
@@ -75,7 +84,8 @@ struct tlfs_state {
 test_result_t tlfs_run_state(enum tlfs_state_case scenario);
 /* Provider hook. Runs the prepared guest on each VP in index order. */
 test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup);
-test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *setup);
+test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *setup,
+                                 struct tlfs_state_entry *entry);
 test_result_t tlfs_finish_state(void *memory, unsigned port, uint8_t value);
 
 #endif

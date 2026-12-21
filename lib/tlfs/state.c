@@ -164,6 +164,7 @@ static inline __attribute__((always_inline)) void wait_interrupt(uint64_t deadli
 extern const uint8_t __start_tlfs_state_code[], __stop_tlfs_state_code[];
 extern const uint8_t __start_tlfs_state_gp[], __stop_tlfs_state_gp[];
 extern const uint8_t __start_tlfs_state_irq[], __stop_tlfs_state_irq[];
+extern const uint8_t __start_tlfs_state_code32[], __stop_tlfs_state_code32[];
 
 __attribute__((used, naked, no_stack_protector, section("tlfs_state_gp")))
 static void guest_gp(void)
@@ -211,6 +212,36 @@ static void guest_irq(void)
                          [isr] "i"(APIC_BASE + APIC_ISR), [service] "i"(FIELD(in_service)),
                          [count] "i"(FIELD(interrupts)), [bit] "i"(IN_SERVICE),
                          [eoi] "i"(APIC_BASE + APIC_EOI));
+}
+
+/* Entered in flat 32 bit protected mode without paging. */
+__attribute__((used, naked, no_stack_protector, section("tlfs_state_code32")))
+static void guest_protected(void)
+{
+    /* Protected mode cases run after the privilege check. Without one the guest has no result. */
+    __asm__ volatile (".code32\n\t"
+                      "mov %[leaf], %%eax\n\t"
+                      "xor %%ecx, %%ecx\n\t"
+                      "cpuid\n\t"
+                      "mov %c[privileges], %%ecx\n\t"
+                      "mov %%eax, %%edx\n\t"
+                      "and %%ecx, %%edx\n\t"
+                      "cmp %%ecx, %%edx\n\t"
+                      "je 1f\n\t"
+                      "mov %%eax, %c[actual]\n\t"
+                      "mov %%ecx, %c[expected]\n\t"
+                      "movl %[leaf], %c[missing_leaf]\n\t"
+                      "movl %[missing], %c[status]\n\t"
+                      "jmp 3f\n"
+                      "1:\n"
+                      "3:\n\t"
+                      "out %%al, %[port]\n\t"
+                      "hlt\n\t"
+                      ".code64"
+                      :: [leaf] "i"(TLFS_HV_CPUID_FEATURES), [privileges] "i"(FIELD(privileges)),
+                         [actual] "i"(FIELD(actual)), [expected] "i"(FIELD(expected)),
+                         [missing_leaf] "i"(FIELD(missing_leaf)), [status] "i"(FIELD(status)),
+                         [missing] "i"(FEATURE_MISSING), [port] "i"(TLFS_EXIT_PORT));
 }
 
 /* Copied into guest RAM. Keep all code and data references local or guest relative. */
@@ -381,13 +412,14 @@ static void gate64(uint64_t *idt, unsigned vector, uint64_t handler)
     idt[2 * vector + 1] = handler >> 32;
 }
 
-test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *setup)
+test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *setup,
+                                 struct tlfs_state_entry *entry)
 {
-    enum { STATE, GP, IRQ, SECTIONS };
+    enum { STATE, GP, IRQ, PROTECTED, SECTIONS };
     const uint8_t *start[] = {__start_tlfs_state_code, __start_tlfs_state_gp,
-                              __start_tlfs_state_irq};
+                              __start_tlfs_state_irq, __start_tlfs_state_code32};
     const uint8_t *stop[] = {__stop_tlfs_state_code, __stop_tlfs_state_gp,
-                             __stop_tlfs_state_irq};
+                             __stop_tlfs_state_irq, __stop_tlfs_state_code32};
     uint64_t address[SECTIONS], next = TLFS_STATE_CODE;
     for (unsigned i = 0; i < SECTIONS; ++i) {
         address[i] = next;
@@ -405,19 +437,30 @@ test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *se
         memcpy(base + address[i] - TLFS_STATE_BASE, start[i], (size_t)(stop[i] - start[i]));
     for (unsigned vector = 0; vector < 32; ++vector) {
         const uint8_t fault[] = {0xb0, (uint8_t)vector, 0xe6, TLFS_STATE_FAULT_PORT, 0xf4};
-        memcpy(base + stubs + 8 * vector - TLFS_STATE_BASE, fault, sizeof(fault));
+        const uint8_t gp[] = {0xe6, TLFS_STATE_GP_PORT, 0xf4};
+        uint8_t *stub = base + stubs + 8 * vector - TLFS_STATE_BASE;
+        if (vector == 13)
+            memcpy(stub, gp, sizeof(gp));
+        else
+            memcpy(stub, fault, sizeof(fault));
     }
     const uint8_t iretq[] = {0x48, 0xcf};
     memcpy(base + spurious - TLFS_STATE_BASE, iretq, sizeof(iretq));
 
     uint64_t *idt = (void *)(base + TLFS_STATE_IDT - TLFS_STATE_BASE);
-    for (unsigned vector = 0; vector < 32; ++vector)
-        gate64(idt, vector, vector == 13 ? address[GP] : stubs + 8 * vector);
+    uint64_t *idt32 = (void *)(base + TLFS_STATE_IDT32 - TLFS_STATE_BASE);
+    for (unsigned vector = 0; vector < 32; ++vector) {
+        uint64_t handler = stubs + 8 * vector;
+        gate64(idt, vector, vector == 13 ? address[GP] : handler);
+        idt32[vector] = (handler & 0xffff) | (UINT64_C(0x20) << 16) | (UINT64_C(0x8e) << 40) |
+                        ((handler >> 16 & 0xffff) << 48);
+    }
     gate64(idt, TLFS_STATE_VECTOR, address[IRQ]);
     gate64(idt, 0xff, spurious);
     uint64_t *gdt = (void *)(base + TLFS_STATE_GDT - TLFS_STATE_BASE);
     gdt[1] = UINT64_C(0x00af9b000000ffff);
     gdt[2] = UINT64_C(0x00cf93000000ffff);
+    gdt[4] = UINT64_C(0x00cf9b000000ffff);
 
     uint64_t *pml4 = memory, *pdpt = pml4 + 512, *pd = pdpt + 512;
     uint64_t *apic = (void *)(base + 4 * TLFS_STATE_PAGE);
@@ -434,6 +477,23 @@ test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *se
     state->privileges = setup->privileges;
     state->features = setup->features;
     state->hypercalls = setup->hypercalls;
+
+    bool protected_mode = setup->protected_mode;
+    *entry = (struct tlfs_state_entry){
+        .rip = address[protected_mode ? PROTECTED : STATE],
+        .rsp = TLFS_STATE_STACK - 8,
+        .cr0 = protected_mode ? 0x33 : 0x80010033,
+        .cr3 = protected_mode ? 0 : TLFS_STATE_BASE,
+        .cr4 = protected_mode ? 0 : 0x20,
+        .efer = protected_mode ? 0 : 0x500,
+        .gdt = TLFS_STATE_GDT,
+        .idt = protected_mode ? TLFS_STATE_IDT32 : TLFS_STATE_IDT,
+        .gdt_limit = 5 * 8 - 1,
+        .idt_limit = protected_mode ? 32 * 8 - 1 : 256 * 16 - 1,
+        .code = protected_mode ? 0x20 : 0x08,
+        .data = 0x10,
+        .long_mode = !protected_mode,
+    };
     return TEST_PASS;
 }
 

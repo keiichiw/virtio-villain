@@ -238,25 +238,29 @@ test_result_t tlfs_kvm_probe_vp_index(int advertise, int *guest_gp, struct tlfs_
     return probe(TLFS_RDMSR, regs, features, guest_gp);
 }
 
-static test_result_t run_state_vp(int vcpu, void *memory, int run_size, bool synic)
+static test_result_t run_state_vp(int vcpu, void *memory, int run_size, bool synic,
+                                  const struct tlfs_state_entry *entry)
 {
     struct kvm_sregs sregs;
     if (KVM_CALL(vcpu, KVM_GET_SREGS, &sregs) < 0)
         return TEST_INFRA;
-    sregs.cs = (struct kvm_segment){.selector = 8, .limit = UINT32_MAX,
-                                   .type = 11, .present = 1, .s = 1, .l = 1, .g = 1};
-    sregs.ss = sregs.ds = sregs.es = (struct kvm_segment){
-        .selector = 16, .limit = UINT32_MAX, .type = 3, .present = 1, .s = 1, .db = 1, .g = 1,
+    sregs.cs = (struct kvm_segment){
+        .selector = entry->code, .limit = UINT32_MAX, .type = 11, .present = 1, .s = 1,
+        .l = entry->long_mode, .db = !entry->long_mode, .g = 1,
     };
-    sregs.gdt.base = TLFS_STATE_GDT;
-    sregs.gdt.limit = 23;
-    sregs.idt.base = TLFS_STATE_IDT;
-    sregs.idt.limit = TLFS_STATE_IDT_LIMIT;
-    sregs.cr0 = 0x80010033;
-    sregs.cr3 = TLFS_STATE_BASE;
-    sregs.cr4 = 0x20;
-    sregs.efer = 0x500;
-    struct kvm_regs regs = {.rip = TLFS_STATE_CODE, .rsp = TLFS_STATE_STACK - 8, .rflags = 2};
+    sregs.ss = sregs.ds = sregs.es = (struct kvm_segment){
+        .selector = entry->data, .limit = UINT32_MAX, .type = 3, .present = 1, .s = 1,
+        .db = 1, .g = 1,
+    };
+    sregs.gdt.base = entry->gdt;
+    sregs.gdt.limit = entry->gdt_limit;
+    sregs.idt.base = entry->idt;
+    sregs.idt.limit = entry->idt_limit;
+    sregs.cr0 = entry->cr0;
+    sregs.cr3 = entry->cr3;
+    sregs.cr4 = entry->cr4;
+    sregs.efer = entry->efer;
+    struct kvm_regs regs = {.rip = entry->rip, .rsp = entry->rsp, .rflags = 2};
     if (KVM_CALL(vcpu, KVM_SET_SREGS, &sregs) < 0 || KVM_CALL(vcpu, KVM_SET_REGS, &regs) < 0)
         return TEST_INFRA;
     if (synic) {
@@ -331,7 +335,8 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
         perror("mmap KVM state guest memory");
         goto out;
     }
-    if (tlfs_prepare_state(memory, setup) != TEST_PASS)
+    struct tlfs_state_entry entry;
+    if (tlfs_prepare_state(memory, setup, &entry) != TEST_PASS)
         goto out;
     struct kvm_userspace_memory_region slot = {
         .guest_phys_addr = TLFS_STATE_BASE, .memory_size = TLFS_STATE_SIZE,
@@ -362,7 +367,7 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
     for (unsigned i = 0; i < setup->vps; ++i) {
         state->vp = i;
         state->status = state->step = 0;
-        result = run_state_vp(vcpu[i], memory, run_size, synic);
+        result = run_state_vp(vcpu[i], memory, run_size, synic, &entry);
         if (result != TEST_PASS)
             break;
     }

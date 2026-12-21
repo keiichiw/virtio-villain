@@ -9,7 +9,8 @@ static void *memory;
 
 test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
 {
-    return tlfs_prepare_state(memory, setup);
+    struct tlfs_state_entry entry;
+    return tlfs_prepare_state(memory, setup, &entry);
 }
 
 int main(void)
