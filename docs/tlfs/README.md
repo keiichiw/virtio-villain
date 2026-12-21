@@ -1,6 +1,6 @@
 # TLFS
 
-The TLFS suite tests the [Hypervisor Top-Level Functional Specification 6.0b](https://github.com/MicrosoftDocs/Virtualization-Documentation/raw/live/tlfs/Hypervisor%20Top%20Level%20Functional%20Specification%20v6.0b.pdf) on x86_64. Both providers run the same guest probes for the VP index, guest OS ID, hypercall page, SynIC, synthetic timers and partition reference time. The MSHV provider also runs TL0001 through TL0020, which use Hyper-V parent management operations or MSHV interfaces.
+The TLFS suite tests the [Hypervisor Top-Level Functional Specification 6.0b](https://github.com/MicrosoftDocs/Virtualization-Documentation/raw/live/tlfs/Hypervisor%20Top%20Level%20Functional%20Specification%20v6.0b.pdf) on x86_64. Both providers run the same guest probes against the synthetic MSRs, the hypercall interface, SynIC interrupts and synthetic timers. The MSHV provider also runs TL0001 through TL0020, which use Hyper-V parent management operations or MSHV interfaces.
 
 ```sh
 make tlfs
@@ -15,7 +15,7 @@ The MSHV provider uses [the nested Hyper-V boot inputs](../mshv/README.md#openvm
 
 The MSHV provider shares the prepared kernel, ESP and OpenVMM firmware under `target/mshv` with the MSHV suite. `--build-dir` selects a different output root for both the shared inputs and the TLFS build. Use `--kernel`, `--esp` or `--firmware` for inputs prepared elsewhere.
 
-Use `./run tlfs --list` to see all IDs and specification references. A test that requires the other provider reports `SKIP` without launching a VM for that test. A running guest can also report `SKIP` when a required optional feature is unavailable. If every selected test skips, the run exits with status 2 because it ran no assertions. See [Test results](../test-results.md) for all common verdicts.
+Use `./run tlfs --list` to see all IDs and specification references. A test that requires the other provider reports `SKIP` without launching a VM for that test. A running guest also reports `SKIP` when CPUID does not advertise a required feature or recommend a required hypercall. If every selected test skips, the run exits with status 2 because it ran no assertions. See [Test results](../test-results.md) for all common verdicts.
 
 TL0023 requires KVM CPUID enforcement. It checks that a guest can read the VP index MSR when advertised and receives `#GP` when the feature bit is clear.
 
