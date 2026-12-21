@@ -12,6 +12,7 @@
 #define TSC_PAGE UINT32_C(0x40000021)
 #define SCONTROL UINT32_C(0x40000080)
 #define SVERSION UINT32_C(0x40000081)
+#define SIEFP UINT32_C(0x40000082)
 #define SIMP UINT32_C(0x40000083)
 #define EOM UINT32_C(0x40000084)
 #define SINT0 UINT32_C(0x40000090)
@@ -440,6 +441,9 @@ static void guest_state(void)
         state->status = GP_EXPECTED;
         wrmsr(SVERSION, version);
         GP_MISSED(version);
+    } else if (state->scenario == TLFS_SYNIC_PAGE_DEFAULT) {
+        CHECK(rdmsr(SIEFP), 0, ==);
+        CHECK(rdmsr(SIMP), 0, ==);
     } else {
         goto done;
     }
@@ -612,6 +616,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_SYNIC_DEFAULT:
     case TLFS_SYNIC_VERSION:
     case TLFS_SYNIC_VERSION_READ_ONLY:
+    case TLFS_SYNIC_PAGE_DEFAULT:
         setup.privileges = TLFS_ACCESS_SYNIC;
         break;
     case TLFS_TIMER_DEFAULT:
