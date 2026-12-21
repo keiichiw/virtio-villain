@@ -444,6 +444,13 @@ static void guest_state(void)
     } else if (state->scenario == TLFS_SYNIC_PAGE_DEFAULT) {
         CHECK(rdmsr(SIEFP), 0, ==);
         CHECK(rdmsr(SIMP), 0, ==);
+    } else if (state->scenario == TLFS_SYNIC_PAGE_LOCAL) {
+        if (state->vp == 0) {
+            wrmsr(SIEFP, SCRATCH(0) | ENABLE);
+            wrmsr(SIMP, SCRATCH(1) | ENABLE);
+        }
+        CHECK(rdmsr(SIEFP), state->vp == 0 ? SCRATCH(0) | ENABLE : 0, ==);
+        CHECK(rdmsr(SIMP), state->vp == 0 ? SCRATCH(1) | ENABLE : 0, ==);
     } else {
         goto done;
     }
@@ -610,6 +617,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         setup.privileges = TLFS_ACCESS_CLOCK;
         break;
     case TLFS_SINT_LOCAL:
+    case TLFS_SYNIC_PAGE_LOCAL:
         setup.vps = 2;
         __attribute__((fallthrough));
     case TLFS_SINT_DEFAULT:
