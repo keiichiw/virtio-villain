@@ -451,6 +451,10 @@ static void guest_state(void)
         }
         CHECK(rdmsr(SIEFP), state->vp == 0 ? SCRATCH(0) | ENABLE : 0, ==);
         CHECK(rdmsr(SIMP), state->vp == 0 ? SCRATCH(1) | ENABLE : 0, ==);
+    } else if (state->scenario == TLFS_EOM_READ) {
+        CHECK(rdmsr(EOM), 0, ==);
+        wrmsr(EOM, 0);
+        CHECK(rdmsr(EOM), 0, ==);
     } else {
         goto done;
     }
@@ -625,6 +629,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_SYNIC_VERSION:
     case TLFS_SYNIC_VERSION_READ_ONLY:
     case TLFS_SYNIC_PAGE_DEFAULT:
+    case TLFS_EOM_READ:
         setup.privileges = TLFS_ACCESS_SYNIC;
         break;
     case TLFS_TIMER_DEFAULT:
