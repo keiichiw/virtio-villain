@@ -22,8 +22,11 @@
 #define LOCK UINT64_C(2)
 #define PERIODIC UINT64_C(2)
 #define AUTOENABLE UINT64_C(8)
+#define DIRECT (UINT64_C(1) << 12)
 #define MASKED (UINT64_C(1) << 16)
 #define TIMER_SINT (UINT64_C(1) << 16)
+#define TIMER_INTERVAL UINT64_C(100000)
+#define TIMER_TIMEOUT UINT64_C(5000000)
 #define TIMER_MESSAGE UINT32_C(0x80000010)
 #define LOCAL_FLUSH UINT32_C(2)
 #define REMOTE_FLUSH UINT32_C(4)
@@ -455,6 +458,18 @@ static void guest_state(void)
         CHECK(rdmsr(EOM), 0, ==);
         wrmsr(EOM, 0);
         CHECK(rdmsr(EOM), 0, ==);
+    } else if (state->scenario == TLFS_TIMER_DIRECT) {
+        apic_write(APIC_SPURIOUS, 0x1ff);
+        wrmsr(SIMP, SCRATCH(0) | ENABLE);
+        wrmsr(SCONTROL, ENABLE);
+        uint64_t deadline = rdmsr(CLOCK) + TIMER_INTERVAL;
+        wrmsr(COUNT0, deadline);
+        wrmsr(STIMER0, DIRECT | ((uint64_t)TLFS_STATE_VECTOR << 4) | ENABLE);
+        wait_interrupt(deadline + TIMER_TIMEOUT);
+        CHECK(state->interrupts, 1, ==);
+        CHECK(state->interrupt_time, deadline, >=);
+        for (unsigned i = 0; i < 16; ++i)
+            CHECK(*(volatile uint32_t *)(uintptr_t)(SCRATCH(0) + 256 * i), 0, ==);
     } else {
         goto done;
     }
@@ -637,6 +652,9 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_TIMER_STOP:
         setup.privileges = TLFS_ACCESS_TIMER | TLFS_ACCESS_SYNIC;
         break;
+    case TLFS_TIMER_DIRECT:
+        setup.features = TLFS_FEATURE_DIRECT_TIMERS;
+        __attribute__((fallthrough));
     case TLFS_TIMER_ONESHOT:
     case TLFS_TIMER_PERIODIC:
         setup.privileges = TLFS_ACCESS_TIMER | TLFS_ACCESS_SYNIC | TLFS_ACCESS_CLOCK;
