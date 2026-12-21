@@ -27,7 +27,7 @@ class ManualReinitTests(unittest.TestCase):
         cls.binary = Path(cls.build.name) / "test"
         subprocess.run(
             ["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-ffunction-sections",
-             "-I", str(ROOT / "include"), '-DRIG_TAG="vv"',
+             "-fdata-sections", "-I", str(ROOT / "include"), '-DRIG_TAG="vv"',
              "-Wl,--gc-sections,--wrap=usleep,--wrap=pread,"
              "--wrap=vring_attach,--wrap=vring_packed_attach,"
              "--wrap=vring_packed_submit_chain",
@@ -36,7 +36,7 @@ class ManualReinitTests(unittest.TestCase):
              *(str(ROOT / src) for src in REINIT_SOURCES),
              str(ROOT / "lib/virtio/vring.c"),
              str(ROOT / "lib/virtio/vring_packed.c")],
-            check=True, capture_output=True, text=True)
+            check=True, text=True)
 
     def check_scenario(self, scenario):
         result = subprocess.run(

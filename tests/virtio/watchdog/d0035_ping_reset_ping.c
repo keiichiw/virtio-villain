@@ -25,11 +25,8 @@ static test_result_t test_watchdog_reset_ping(struct virtio_dev *dev,
     __sync_synchronize();
     cfg->device_status |= VIRTIO_STATUS_DRIVER;
     __sync_synchronize();
-    cfg->device_feature_select = 0;
-    __sync_synchronize();
-    uint32_t f0 = cfg->device_feature;
     cfg->driver_feature_select = 0;
-    cfg->driver_feature = f0;
+    cfg->driver_feature = 0;
     cfg->driver_feature_select = 1;
     cfg->driver_feature = virtio_pci_base_features_hi(dev);
     __sync_synchronize();
