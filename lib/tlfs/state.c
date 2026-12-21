@@ -11,6 +11,7 @@
 #define CLOCK UINT32_C(0x40000020)
 #define TSC_PAGE UINT32_C(0x40000021)
 #define SCONTROL UINT32_C(0x40000080)
+#define SVERSION UINT32_C(0x40000081)
 #define SIMP UINT32_C(0x40000083)
 #define EOM UINT32_C(0x40000084)
 #define SINT0 UINT32_C(0x40000090)
@@ -432,6 +433,8 @@ static void guest_state(void)
         for (unsigned i = 0; i < 2; ++i)
             CHECK(*(volatile uint64_t *)(uintptr_t)(FLUSH_VA + i * TLFS_STATE_PAGE),
                   MARKER(2 + i), ==);
+    } else if (state->scenario == TLFS_SYNIC_VERSION) {
+        CHECK(rdmsr(SVERSION) & UINT32_MAX, 1, ==);
     } else {
         goto done;
     }
@@ -602,6 +605,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         __attribute__((fallthrough));
     case TLFS_SINT_DEFAULT:
     case TLFS_SYNIC_DEFAULT:
+    case TLFS_SYNIC_VERSION:
         setup.privileges = TLFS_ACCESS_SYNIC;
         break;
     case TLFS_TIMER_DEFAULT:
