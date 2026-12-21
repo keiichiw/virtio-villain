@@ -81,6 +81,9 @@ class Context:
                 joined = b"".join(self._buf)
             if needle in joined:
                 return True
+            cleaned = outcome.clean_output(joined.decode(errors="replace")).encode()
+            if needle in cleaned:
+                return True
             if stopped:
                 return False
             time.sleep(0.05)
