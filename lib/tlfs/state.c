@@ -8,6 +8,7 @@
 
 #define HYPERCALL UINT32_C(0x40000001)
 #define RECOMMENDATIONS UINT32_C(0x40000004)
+#define VP_RUNTIME UINT32_C(0x40000010)
 #define CLOCK UINT32_C(0x40000020)
 #define TSC_PAGE UINT32_C(0x40000021)
 #define EOI_MSR UINT32_C(0x40000070)
@@ -30,6 +31,7 @@
 #define TIMER_SINT (UINT64_C(1) << 16)
 #define TIMER_INTERVAL UINT64_C(100000)
 #define TIMER_TIMEOUT UINT64_C(5000000)
+#define RUNTIME_TIMEOUT UINT64_C(20000000)
 #define TIMER_MESSAGE UINT32_C(0x80000010)
 #define LOCAL_FLUSH UINT32_C(2)
 #define REMOTE_FLUSH UINT32_C(4)
@@ -528,6 +530,17 @@ static void guest_state(void)
         state->status = GP_EXPECTED;
         uint64_t value = rdmsr(EOI_MSR);
         GP_MISSED(value);
+    } else if (state->scenario == TLFS_VP_RUNTIME) {
+        uint64_t deadline = rdmsr(CLOCK) + RUNTIME_TIMEOUT;
+        uint64_t first = rdmsr(VP_RUNTIME), current = first;
+        for (unsigned samples = 0; samples < 1024 || current == first; ++samples) {
+            uint64_t next = rdmsr(VP_RUNTIME);
+            CHECK(next, current, >=);
+            current = next;
+            if (rdmsr(CLOCK) >= deadline)
+                break;
+        }
+        CHECK(current, first, >);
     } else {
         goto done;
     }
@@ -723,6 +736,9 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         __attribute__((fallthrough));
     case TLFS_EOI_WRITE_ONLY:
         setup.privileges = TLFS_ACCESS_APIC;
+        break;
+    case TLFS_VP_RUNTIME:
+        setup.privileges = TLFS_ACCESS_VP_RUNTIME | TLFS_ACCESS_CLOCK;
         break;
     case TLFS_REFERENCE_TSC:
         setup.privileges = TLFS_ACCESS_CLOCK | TLFS_ACCESS_TSC_PAGE;
