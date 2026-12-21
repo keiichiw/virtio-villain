@@ -2418,51 +2418,52 @@ def test_unit_apply_retries_recovered_keeps_real_verdict():
     assert calls["n"] == 1
 
 
-def test_unit_apply_retries_batched_drops_shared_output():
-    # When the failing attempt came from a batch its output is shared
-    # with the whole batch, so it must not be attached to one test. The
-    # solo rerun's own clean output is attached instead.
+def test_unit_apply_retries_batched_preserves_shared_output():
+    # Keep the original batch trace alongside the test-specific solo retry.
     def fake_run_test(backend, kernel, name, *a, **k):
         return [(name, "SKIP", "solo skip output")]
 
+    shared = ("[SKIP] F0018\n[SKIP] T0110\n[PASS] B0193\n"
+              "cloud-hypervisor: unrelated batch log noise")
     orig = RUN_MOD.run_test
     RUN_MOD.run_test = fake_run_test
     try:
-        batch = [("N0102", "WEDGED",
-                  "[SKIP] F0018\n[SKIP] T0110\n[PASS] B0193\n"
-                  "cloud-hypervisor: unrelated batch log noise")]
+        batch = [("N0101", "PASS", shared), ("N0102", "WEDGED", shared)]
         out = RUN_MOD._apply_retries(
             batch, 3, None, None, 5, 0, "raw", {}, True)
     finally:
         RUN_MOD.run_test = orig
-    name, status, output = out[0]
+    name, status, output = out[1]
     assert status == "SKIP"
     assert rig_results.recovered_on_retry(status, output, "vv") is True
-    assert output == "[vv] attempts: WEDGED, SKIP\nsolo skip output"
-    # None of the shared batch log leaked into this test's detail.
-    assert "B0193" not in output
-    assert "cloud-hypervisor" not in output
+    assert output.startswith("[vv] attempts: WEDGED, SKIP\n")
+    assert "[vv] batch attempt:\n" in output
+    assert "[SKIP] F0018" in output
+    assert "[PASS] B0193" in output
+    assert "cloud-hypervisor: unrelated batch log noise" in output
+    assert "[vv] solo retry:\nsolo skip output" in output
 
 
-def test_unit_apply_retries_batched_keeps_solo_failure_output():
-    # A batched failure whose solo rerun also fails attaches the solo
-    # failing output, which is specific to this test.
+def test_unit_apply_retries_batched_keeps_batch_and_solo_failure_output():
+    # Retain both the original batch trace and test-specific failure detail.
     def fake_run_test(backend, kernel, name, *a, **k):
         return [(name, "FAIL", "solo failure detail")]
 
     orig = RUN_MOD.run_test
     RUN_MOD.run_test = fake_run_test
     try:
-        batch = [("B", "FAIL", "shared batch blob")]
+        batch = [("A", "PASS", "shared batch blob"),
+                 ("B", "FAIL", "shared batch blob")]
         out = RUN_MOD._apply_retries(
             batch, 2, None, None, 5, 0, "raw", {}, True)
     finally:
         RUN_MOD.run_test = orig
-    name, status, output = out[0]
+    name, status, output = out[1]
     assert status == "FAIL"
     assert output.startswith("[vv] attempts: FAIL, FAIL, FAIL\n")
+    assert "[vv] batch attempt:\nshared batch blob" in output
+    assert "[vv] solo retry:\nsolo failure detail" in output
     assert "solo failure detail" in output
-    assert "shared batch blob" not in output
 
 
 def test_unit_apply_retries_all_fail_gates():

@@ -140,7 +140,7 @@ class VerdictScanner:
         return self.done
 
 
-def fold_retries(name, statuses, details, tag):
+def fold_retries(name, statuses, details, tag, batch_output=None):
     """Combine a failing test with its solo reruns into one result.
 
     statuses lists the verdict of every attempt in order. When the last
@@ -149,7 +149,7 @@ def fold_retries(name, statuses, details, tag):
     severe failure is reported. details holds the (status, output) of
     attempts whose output belongs to this test alone. The attached
     output prefers the most severe solo failure, otherwise the last solo
-    rerun.
+    rerun. batch_output preserves the shared output from an initial batch.
     """
     note = attempts_prefix(tag) + ", ".join(statuses) + "\n"
     if statuses[-1] not in FAILURES:
@@ -164,6 +164,9 @@ def fold_retries(name, statuses, details, tag):
         detail = details[-1][1] or ""
     else:
         detail = ""
+    if batch_output:
+        detail = f"{guest_marker(tag)} batch attempt:\n{batch_output.rstrip()}\n" + (
+            f"{guest_marker(tag)} solo retry:\n{detail.rstrip()}" if detail else "")
     return (name, verdict, note + detail)
 
 

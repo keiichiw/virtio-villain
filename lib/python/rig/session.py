@@ -92,17 +92,21 @@ def retry_failures(results, retries, rerun, tag, batched=False):
     Acceptable verdicts are left untouched. A failing test stops at its
     first acceptable verdict and is folded by results.fold_retries. The
     output of a batched first attempt covers the whole batch, so only solo
-    attempts provide detail.
+    attempts provide test-specific detail. Keep the shared first attempt
+    output separately so it remains available when a retry recovers.
     """
     if retries <= 0:
         return results
     folded = []
+    output_counts = Counter(output for _, _, output in results if output)
     for name, status, output in results:
         if status not in outcome.FAILURES:
             folded.append((name, status, output))
             continue
         statuses = [status]
         details = [] if batched else [(status, output)]
+        batch_output = (output if batched and output and output_counts[output] > 1
+                        else None)
         for _ in range(retries):
             attempt = rerun(name)
             if len(attempt) != 1:
@@ -112,7 +116,8 @@ def retry_failures(results, retries, rerun, tag, batched=False):
             details.append((status, output))
             if status not in outcome.FAILURES:
                 break
-        folded.append(outcome.fold_retries(name, statuses, details, tag))
+        folded.append(outcome.fold_retries(
+            name, statuses, details, tag, batch_output=batch_output))
     return folded
 
 
