@@ -10,6 +10,7 @@
 #define RECOMMENDATIONS UINT32_C(0x40000004)
 #define CLOCK UINT32_C(0x40000020)
 #define TSC_PAGE UINT32_C(0x40000021)
+#define EOI_MSR UINT32_C(0x40000070)
 #define TPR_MSR UINT32_C(0x40000072)
 #define SCONTROL UINT32_C(0x40000080)
 #define SVERSION UINT32_C(0x40000081)
@@ -519,6 +520,14 @@ static void guest_state(void)
             message->type = 0;
             wrmsr(EOM, 0);
         }
+    } else if (state->scenario == TLFS_EOI_WRITE_ONLY) {
+        /* A working TPR alias shows that the APIC MSRs are reachable. */
+        wrmsr(TPR_MSR, 0x20);
+        CHECK(rdmsr(TPR_MSR), 0x20, ==);
+        wrmsr(TPR_MSR, 0);
+        state->status = GP_EXPECTED;
+        uint64_t value = rdmsr(EOI_MSR);
+        GP_MISSED(value);
     } else {
         goto done;
     }
@@ -711,6 +720,8 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         break;
     case TLFS_TPR_ALIAS:
         setup.protected_mode = true;
+        __attribute__((fallthrough));
+    case TLFS_EOI_WRITE_ONLY:
         setup.privileges = TLFS_ACCESS_APIC;
         break;
     case TLFS_REFERENCE_TSC:
