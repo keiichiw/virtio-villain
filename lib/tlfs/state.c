@@ -435,6 +435,11 @@ static void guest_state(void)
                   MARKER(2 + i), ==);
     } else if (state->scenario == TLFS_SYNIC_VERSION) {
         CHECK(rdmsr(SVERSION) & UINT32_MAX, 1, ==);
+    } else if (state->scenario == TLFS_SYNIC_VERSION_READ_ONLY) {
+        uint64_t version = rdmsr(SVERSION);
+        state->status = GP_EXPECTED;
+        wrmsr(SVERSION, version);
+        GP_MISSED(version);
     } else {
         goto done;
     }
@@ -606,6 +611,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_SINT_DEFAULT:
     case TLFS_SYNIC_DEFAULT:
     case TLFS_SYNIC_VERSION:
+    case TLFS_SYNIC_VERSION_READ_ONLY:
         setup.privileges = TLFS_ACCESS_SYNIC;
         break;
     case TLFS_TIMER_DEFAULT:
