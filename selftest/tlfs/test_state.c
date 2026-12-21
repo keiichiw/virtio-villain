@@ -7,10 +7,9 @@
 
 static void *memory;
 
-test_result_t tlfs_execute_state(enum tlfs_state_case scenario, uint32_t features, unsigned vps)
+test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
 {
-    (void)vps;
-    return tlfs_prepare_state(memory, scenario, features);
+    return tlfs_prepare_state(memory, setup);
 }
 
 int main(void)
@@ -29,6 +28,8 @@ int main(void)
     assert(tlfs_finish_state(memory, TLFS_STATE_FAULT_PORT, 14) == TEST_FAIL);
     state->status = GP_MISSING;
     assert(tlfs_finish_state(memory, TLFS_EXIT_PORT, 0) == TEST_FAIL);
+    state->status = NOT_RECOMMENDED;
+    assert(tlfs_finish_state(memory, TLFS_EXIT_PORT, 0) == TEST_SKIP);
     state->status = 0;
     assert(tlfs_finish_state(memory, TLFS_EXIT_PORT, 0) == TEST_INFRA);
     free(memory);

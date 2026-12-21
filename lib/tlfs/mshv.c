@@ -134,7 +134,34 @@ static test_result_t run_state_vp(int vp, unsigned index, bool start_ap, void *m
     return tlfs_finish_state(memory, io.port_number, (uint8_t)io.rax);
 }
 
-test_result_t tlfs_execute_state(enum tlfs_state_case scenario, uint32_t features, unsigned vps)
+static uint64_t synthetic_features(const struct tlfs_state_setup *setup)
+{
+    const struct {
+        uint32_t privilege;
+        uint64_t feature;
+    } privileges[] = {
+        {TLFS_ACCESS_VP_RUNTIME, MSHV_HV_FEATURE_VP_RUNTIME},
+        {TLFS_ACCESS_CLOCK, MSHV_HV_FEATURE_REFERENCE_COUNTER},
+        {TLFS_ACCESS_SYNIC, MSHV_HV_FEATURE_SYNIC},
+        {TLFS_ACCESS_TIMER, MSHV_HV_FEATURE_SYNTHETIC_TIMERS},
+        {TLFS_ACCESS_APIC, MSHV_HV_FEATURE_APIC_MSRS},
+        {TLFS_HV_ACCESS_HYPERCALL, MSHV_HV_FEATURE_HYPERCALL_REGS},
+        {TLFS_ACCESS_TSC_PAGE, MSHV_HV_FEATURE_REFERENCE_TSC},
+    };
+    uint64_t synthetic = MSHV_TLFS_BASIC_FEATURES;
+    for (unsigned i = 0; i < sizeof(privileges) / sizeof(*privileges); ++i)
+        if (setup->privileges & privileges[i].privilege)
+            synthetic |= privileges[i].feature;
+    if (setup->features & TLFS_FEATURE_DIRECT_TIMERS)
+        synthetic |= MSHV_HV_FEATURE_DIRECT_TIMERS;
+    if (setup->hypercalls & TLFS_CALL_FLUSH)
+        synthetic |= MSHV_HV_FEATURE_FLUSH_HYPERCALLS;
+    if (setup->hypercalls & TLFS_CALL_SPIN_WAIT)
+        synthetic |= MSHV_HV_FEATURE_LONG_SPIN_WAIT;
+    return synthetic;
+}
+
+test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
 {
     struct mshv_fixture fixture;
     int sibling = -1;
@@ -142,22 +169,11 @@ test_result_t tlfs_execute_state(enum tlfs_state_case scenario, uint32_t feature
     int mapped = 0;
     test_result_t result = TEST_INFRA;
     mshv_init_context(&fixture);
-    uint64_t synthetic = MSHV_TLFS_BASIC_FEATURES;
-    if (features & TLFS_HV_ACCESS_HYPERCALL)
-        synthetic |= MSHV_HV_FEATURE_HYPERCALL_REGS;
-    if (features & TLFS_ACCESS_SYNIC)
-        synthetic |= MSHV_HV_FEATURE_SYNIC;
-    if (features & TLFS_ACCESS_CLOCK)
-        synthetic |= MSHV_HV_FEATURE_REFERENCE_COUNTER;
-    if (features & TLFS_ACCESS_TIMER)
-        synthetic |= MSHV_HV_FEATURE_SYNTHETIC_TIMERS;
-    if (features & TLFS_ACCESS_TSC_PAGE)
-        synthetic |= MSHV_HV_FEATURE_REFERENCE_TSC;
-    uint64_t flags = features & TLFS_ACCESS_SYNIC ?
+    uint64_t flags = setup->privileges & (TLFS_ACCESS_SYNIC | TLFS_ACCESS_APIC) ?
                      1U << MSHV_PT_BIT_LAPIC : MSHV_PARTITION_FLAGS_NONE;
-    if (mshv_create_configured(&fixture, flags, synthetic) != TEST_PASS)
+    if (mshv_create_configured(&fixture, flags, synthetic_features(setup)) != TEST_PASS)
         goto out;
-    if (vps == 2) {
+    if (setup->vps == 2) {
         struct mshv_create_vp vp = {.vp_index = 1};
         sibling = ioctl(fixture.partition, MSHV_CREATE_VP, &vp);
         if (mshv_check_fd(sibling, "create state VP1") != TEST_PASS)
@@ -169,7 +185,7 @@ test_result_t tlfs_execute_state(enum tlfs_state_case scenario, uint32_t feature
         perror("mmap MSHV state guest memory");
         goto out;
     }
-    if (tlfs_prepare_state(memory, scenario, features) != TEST_PASS)
+    if (tlfs_prepare_state(memory, setup) != TEST_PASS)
         goto out;
     struct mshv_user_mem_region region = {
         .size = TLFS_STATE_SIZE, .guest_pfn = TLFS_STATE_BASE / TLFS_STATE_PAGE,
@@ -191,7 +207,7 @@ test_result_t tlfs_execute_state(enum tlfs_state_case scenario, uint32_t feature
             goto out;
     }
     struct tlfs_state *state = (void *)((uint8_t *)memory + TLFS_STATE_DATA - TLFS_STATE_BASE);
-    for (unsigned i = 0; i < vps; ++i) {
+    for (unsigned i = 0; i < setup->vps; ++i) {
         state->vp = i;
         state->status = state->step = 0;
         result = run_state_vp(i == 0 ? fixture.vp : sibling, i, i != 0 && flags != 0, memory);
