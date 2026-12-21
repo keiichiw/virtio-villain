@@ -68,15 +68,30 @@ static test_result_t test_blk_wce_toggle_flush_inflight(struct virtio_dev *dev,
     *wce = 0;
     __sync_synchronize();
 
+    int scale = vv_wait_scale > 0 ? vv_wait_scale : 1;
+    int timeout_us = VV_TIMEOUT_MS * 1000 * scale;
+
     /* Wait for both completions */
     int elapsed = 0;
-    while (elapsed < VV_TIMEOUT_MS * 1000) {
+    while (elapsed < timeout_us) {
         usleep(10000);
         __sync_synchronize();
         if ((uint16_t)(vr->used->idx - before) >= 2)
             return TEST_PASS;
         elapsed += 10000;
     }
+
+    __sync_synchronize();
+    uint16_t completed = (uint16_t)(vr->used->idx - before);
+    printf("vv-b0169-timeout used_idx=%u completed=%u "
+           "write_status=%u flush_status=%u\n",
+           vr->used->idx, completed, *wstatus, *fstatus);
+    for (uint16_t i = 0; i < completed && i < vr->size; i++) {
+        uint16_t slot = (uint16_t)((before + i) % vr->size);
+        printf("vv-b0169-used[%u] id=%u len=%u\n", slot,
+               vr->used->ring[slot].id, vr->used->ring[slot].len);
+    }
+    fflush(stdout);
     return TEST_WEDGED;
 }
 
