@@ -26,6 +26,8 @@
 #define LOCAL_FLUSH UINT32_C(2)
 #define REMOTE_FLUSH UINT32_C(4)
 #define NEVER_NOTIFY UINT32_C(0xffffffff)
+#define CALL_SPIN_WAIT UINT64_C(0x0008)
+#define CALL_FAST (UINT64_C(1) << 16)
 #define APIC_BASE UINT32_C(0xfee00000)
 #define APIC_EOI UINT32_C(0xb0)
 #define APIC_SPURIOUS UINT32_C(0xf0)
@@ -395,6 +397,9 @@ static void guest_state(void)
             break;
         }
         CHECK(stable, 1, ==);
+    } else if (state->scenario == TLFS_SPIN_WAIT) {
+        ENABLE_HYPERCALLS();
+        CHECK(hypercall(CALL_SPIN_WAIT | CALL_FAST, 1) & 0xffff, 0, ==);
     } else {
         goto done;
     }
@@ -546,6 +551,10 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_HYPERCALL_LOCK:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.features = TLFS_FEATURE_HYPERCALL_LOCK;
+        break;
+    case TLFS_SPIN_WAIT:
+        setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
+        setup.hypercalls = TLFS_CALL_SPIN_WAIT;
         break;
     case TLFS_CLOCK_PROGRESS:
     case TLFS_CLOCK_READ_ONLY:

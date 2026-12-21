@@ -11,6 +11,7 @@ enum tlfs_state_case {
     TLFS_HYPERCALL_SHARED, TLFS_HYPERCALL_LOCK, TLFS_SYNIC_DEFAULT,
     TLFS_SINT_LOCAL, TLFS_TIMER_AUTOENABLE, TLFS_TIMER_STOP,
     TLFS_TIMER_ONESHOT, TLFS_TIMER_PERIODIC, TLFS_REFERENCE_TSC,
+    TLFS_SPIN_WAIT,
 };
 
 /* Guest RAM. The first 2 MiB are identity mapped for long mode scenarios. */
