@@ -27,6 +27,7 @@
 #define OS_ID UINT64_C(0x8100000000000001)
 #define PAGE_A ((uint64_t)TLFS_STATE_DATA + TLFS_STATE_PAGE)
 #define PAGE_B (PAGE_A + TLFS_STATE_PAGE)
+#define FIELD(name) (TLFS_STATE_DATA + offsetof(struct tlfs_state, name))
 
 enum { COMPLETE = 1, CHECK_FAILED, FEATURE_MISSING, CLOCK_UNAVAILABLE, GP_EXPECTED, GP_MISSING };
 
@@ -120,8 +121,7 @@ static void guest_gp(void)
                       "iretq\n"
                       "1: outb %%al, %1\n\t"
                       "hlt"
-                      :: "i"(TLFS_STATE_DATA + offsetof(struct tlfs_state, gp_resume)),
-                         "i"(TLFS_STATE_GP_PORT));
+                      :: "i"(FIELD(gp_resume)), "i"(TLFS_STATE_GP_PORT));
 }
 
 /* Copied into guest RAM. Keep all code and data references local or guest relative. */
@@ -189,13 +189,18 @@ static void guest_state(void)
         wrmsr(TLFS_HV_MSR_GUEST_OS_ID, OS_ID);
         wrmsr(HYPERCALL, PAGE_A | ENABLE | LOCK);
         CHECK(rdmsr(HYPERCALL) & LOCK, LOCK, ==);
-        /* The locked value must survive whether the write is ignored or faults. */
-        __asm__ volatile ("lea 1f(%%rip), %%rsi\n\t"
-                          "mov %%rsi, %0\n\t"
+        /*
+         * The locked value must survive whether the write is ignored or faults.
+         * A fault pushes its frame below RSP. Step over the red zone first.
+         */
+        __asm__ volatile ("lea -128(%%rsp), %%rsp\n\t"
+                          "lea 1f(%%rip), %%rsi\n\t"
+                          "mov %%rsi, %c[resume]\n\t"
                           "wrmsr\n"
-                          "1: movq $0, %0"
-                          : "=m"(state->gp_resume)
-                          : "c"(HYPERCALL), "a"((uint32_t)(PAGE_B | ENABLE)), "d"(0)
+                          "1: movq $0, %c[resume]\n\t"
+                          "lea 128(%%rsp), %%rsp"
+                          :: [resume] "i"(FIELD(gp_resume)), "c"(HYPERCALL),
+                             "a"((uint32_t)(PAGE_B | ENABLE)), "d"(0)
                           : "rsi", "memory");
         CHECK(rdmsr(HYPERCALL) & (UINT64_C(0xfffffffffffff000) | ENABLE | LOCK),
               PAGE_A | ENABLE | LOCK, ==);
