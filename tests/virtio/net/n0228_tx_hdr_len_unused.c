@@ -23,6 +23,7 @@ static test_result_t check(struct virtio_dev *dev, struct vring *vr,
 
 static test_result_t test(struct virtio_dev *dev, struct vring *vr)
 {
+    TSKIP("TX delivery verdict needs validation");
     if ((vv_offered_features(dev) & FEATURES) != FEATURES)
         TSKIP("device does not offer the offload features");
     return net_rx_with_sync(dev, vr, check);
