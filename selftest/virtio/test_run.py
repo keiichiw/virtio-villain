@@ -1934,6 +1934,7 @@ def test_unit_mmio_unsupported_backend_reports_skips_without_fallback():
                     human = output if report_format == "text" else errors
                     assert "MMIO" in human.getvalue()
                     assert "MMIO transport is unavailable" in human.getvalue()
+                    assert f"Running {len(names) - 1} test(s)" in human.getvalue()
                     total = len(names) - int(skip_unsupported)
                     skipped = int(not skip_unsupported)
                     if report_format == "json":

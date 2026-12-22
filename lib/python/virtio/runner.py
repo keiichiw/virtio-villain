@@ -966,7 +966,7 @@ def main(argv=None):
                   f"(device or feature not available)", file=human)
 
     total_tests = len(tests) + len(skipped_mmio)
-    print(f"Running {total_tests} test(s) against {args.vmm} ({backend.name})\n",
+    print(f"Running {len(tests)} test(s) against {args.vmm} ({backend.name})\n",
           file=human)
 
     saved_term = _save_term()
