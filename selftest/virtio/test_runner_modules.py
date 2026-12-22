@@ -262,8 +262,10 @@ class LaunchCommandTests(unittest.TestCase):
             "--memory", "size=256M,shared=on,hotplug_size=256M,hotplug_method=virtio-mem",
             "--serial", "tty", "--console", "null", "--seccomp", "false",
             "--disk", "path=/disk.raw,image_type=raw,num_queues=8,iommu=virtio",
-            "--net", "tap=,num_queues=4", "--vsock", "cid=23,socket=/disk.vsock",
-            "--balloon", "size=0", "--watchdog", "--rng", "src=/dev/urandom",
+            "--net", "tap=,num_queues=4,offload_csum=on,offload_tso=on,offload_ufo=on",
+            "--vsock", "cid=23,socket=/disk.vsock",
+            "--balloon", "size=0,deflate_on_oom=on,free_page_reporting=on",
+            "--watchdog", "--rng", "src=/dev/urandom",
             "--pmem", "file=/pmem,size=128M,discard_writes=on",
             "--fs", "tag=vvfs,socket=/fs,num_queues=1,queue_size=128",
             "--api-socket", "path=/api"])

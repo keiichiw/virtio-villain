@@ -210,11 +210,12 @@ class CloudHypervisor(VirtioBackend, launch.CloudHypervisor):
             if net_rx_ip:
                 endpoint += f",ip={net_rx_ip},mask=255.255.255.0"
             cmd += ["--net", f"{endpoint},num_queues={net_queues}"
+                    ",offload_csum=on,offload_tso=on,offload_ufo=on"
                     f"{',iommu=virtio' if opts.get('net_iommu') else ''}"]
         if want("vsock") and opts.get("vsock_enabled", True):
             cmd += ["--vsock", f"cid={cid},socket={vsock_sock}"]
         if want("balloon"):
-            cmd += ["--balloon", "size=0"]
+            cmd += ["--balloon", "size=0,deflate_on_oom=on,free_page_reporting=on"]
         if want("watchdog"):
             cmd += ["--watchdog"]
         if want("rng"):
