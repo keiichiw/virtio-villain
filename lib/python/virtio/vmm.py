@@ -218,6 +218,8 @@ class CloudHypervisor(VirtioBackend, launch.CloudHypervisor):
             cmd += ["--balloon", "size=0,deflate_on_oom=on,free_page_reporting=on"]
         if want("watchdog"):
             cmd += ["--watchdog"]
+        if want("rtc"):
+            cmd += ["--rtc"]
         if want("rng"):
             cmd += ["--rng", "src=/dev/urandom"]
         if pmem_path and want("pmem"):

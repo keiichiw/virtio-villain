@@ -265,7 +265,7 @@ class LaunchCommandTests(unittest.TestCase):
             "--net", "tap=,num_queues=4,offload_csum=on,offload_tso=on,offload_ufo=on",
             "--vsock", "cid=23,socket=/disk.vsock",
             "--balloon", "size=0,deflate_on_oom=on,free_page_reporting=on",
-            "--watchdog", "--rng", "src=/dev/urandom",
+            "--watchdog", "--rtc", "--rng", "src=/dev/urandom",
             "--pmem", "file=/pmem,size=128M,discard_writes=on",
             "--fs", "tag=vvfs,socket=/fs,num_queues=1,queue_size=128",
             "--api-socket", "path=/api"])
