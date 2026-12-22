@@ -79,6 +79,7 @@ static test_result_t test_iommu_map_ro(struct virtio_dev *dev,
     return TEST_PASS;
 }
 
-REGISTER_TEST(I0104, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_ro,
+REGISTER_TEST_REQUIRES(I0104, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_ro,
               "MAP with read only flag then unmap",
-              VIRTIO_SPEC_V1_2, "5.13.6.6");
+              VIRTIO_SPEC_V1_2, "5.13.6.6",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

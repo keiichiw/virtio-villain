@@ -53,6 +53,7 @@ static test_result_t test_iommu_unmap_ok(struct virtio_dev *dev,
     return TEST_PASS;
 }
 
-REGISTER_TEST(I0107, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_unmap_ok,
+REGISTER_TEST_REQUIRES(I0107, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_unmap_ok,
               "Attach, map, unmap all return S_OK",
-              VIRTIO_SPEC_V1_2, "5.13.6.7");
+              VIRTIO_SPEC_V1_2, "5.13.6.7",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

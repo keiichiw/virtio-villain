@@ -86,6 +86,7 @@ static test_result_t test_iommu_map_dma_unmap(struct virtio_dev *dev,
     return TEST_PASS;
 }
 
-REGISTER_TEST(I0072, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_dma_unmap,
+REGISTER_TEST_REQUIRES(I0072, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_dma_unmap,
               "attach map unmap detach with backed phys page",
-              VIRTIO_SPEC_V1_2, "5.13.5");
+              VIRTIO_SPEC_V1_2, "5.13.5",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

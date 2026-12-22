@@ -52,6 +52,7 @@ static test_result_t test_iommu_map_rw(struct virtio_dev *dev,
     return TEST_PASS;
 }
 
-REGISTER_TEST(I0105, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_rw,
+REGISTER_TEST_REQUIRES(I0105, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_rw,
               "Attach then map RW both return S_OK",
-              VIRTIO_SPEC_V1_2, "5.13.6");
+              VIRTIO_SPEC_V1_2, "5.13.6",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);
