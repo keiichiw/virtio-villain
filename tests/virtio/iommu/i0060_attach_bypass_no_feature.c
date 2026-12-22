@@ -2,10 +2,10 @@
 /*
  * I0060: ATTACH with BYPASS flag without F_BYPASS_CONFIG.
  *
- * The ATTACH flags include a BYPASS bit gated on the
- * F_BYPASS_CONFIG feature. Without that feature negotiated
- * the device must reject the request with UNSUPP per spec
- * 5.13.5.1.
+ * Submit ATTACH with the BYPASS flag without negotiating
+ * F_BYPASS_CONFIG and verify the device remains responsive.
+ * The spec does not prescribe a status for this invalid driver
+ * behavior.
  *
  * Spec 5.13.5.1.
  */
