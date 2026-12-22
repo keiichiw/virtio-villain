@@ -2,11 +2,10 @@
 /*
  * I0039: IOMMU MAP without F_MAP_UNMAP feature.
  *
- * If the device did not negotiate VIRTIO_IOMMU_F_MAP_UNMAP, MAP
- * and UNMAP are not supported and must be rejected with
- * VIRTIO_IOMMU_S_UNSUPP per spec 5.13.6.3 / 5.13.6.4. The
- * device must not crash even when the request type is for an
- * unoffered feature.
+ * Submit MAP without negotiating VIRTIO_IOMMU_F_MAP_UNMAP and
+ * verify the device remains responsive. Spec 5.13.6.3 says the
+ * request is only available when the feature is negotiated but
+ * does not prescribe a status for this invalid driver behavior.
  *
  * Spec 5.13.6.3.
  */
@@ -39,5 +38,5 @@ static test_result_t test_iommu_map_no_feature(struct virtio_dev *dev,
 }
 
 REGISTER_TEST(I0039, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_no_feature,
-              "Map must report UNSUPP without F_MAP_UNMAP",
+              "Unnegotiated MAP leaves device responsive",
               VIRTIO_SPEC_V1_2, "5.13.6.3");
