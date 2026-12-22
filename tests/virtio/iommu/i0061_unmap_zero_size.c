@@ -34,6 +34,7 @@ static test_result_t test_iommu_unmap_zero_size(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(I0061, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_unmap_zero_size,
+REGISTER_TEST_REQUIRES(I0061, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_unmap_zero_size,
               "Unmap with end < start (zero-size range)",
-              VIRTIO_SPEC_V1_2, "5.13.5.7");
+              VIRTIO_SPEC_V1_2, "5.13.5.7",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

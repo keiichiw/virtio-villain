@@ -36,6 +36,7 @@ static test_result_t test_iommu_unmap_reserved(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(I0044, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_unmap_reserved,
+REGISTER_TEST_REQUIRES(I0044, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_unmap_reserved,
               "Unmap with reserved bytes nonzero",
-              VIRTIO_SPEC_V1_2, "5.13.6.4");
+              VIRTIO_SPEC_V1_2, "5.13.6.4",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

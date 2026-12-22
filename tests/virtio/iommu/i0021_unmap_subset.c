@@ -53,6 +53,7 @@ static test_result_t test_iommu_unmap_subset(struct virtio_dev *dev,
     return vv_kick_and_wait_n(dev, vr, 0, 2, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST(I0021, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_unmap_subset,
+REGISTER_TEST_REQUIRES(I0021, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_unmap_subset,
               "Unmap a subset of a mapped range",
-              VIRTIO_SPEC_V1_2, "5.13.5.7");
+              VIRTIO_SPEC_V1_2, "5.13.5.7",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

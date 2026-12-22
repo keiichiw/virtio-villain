@@ -33,6 +33,7 @@ static test_result_t test_iommu_unmap_inverted_range(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(I0011, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_unmap_inverted_range,
+REGISTER_TEST_REQUIRES(I0011, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_unmap_inverted_range,
               "Unmap with virt_end below virt_start",
-              VIRTIO_SPEC_V1_2, "5.13.6.4");
+              VIRTIO_SPEC_V1_2, "5.13.6.4",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

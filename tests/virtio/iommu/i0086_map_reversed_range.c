@@ -52,7 +52,8 @@ static test_result_t test_iommu_map_reversed_range(struct virtio_dev *dev,
     return vv_kick_and_wait(dev, vr, 0, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST(I0086, VIRTIO_PCI_DEVICE_IOMMU,
+REGISTER_TEST_REQUIRES(I0086, VIRTIO_PCI_DEVICE_IOMMU,
               test_iommu_map_reversed_range,
               "MAP with virt_end strictly less than virt_start",
-              VIRTIO_SPEC_V1_2, "5.13.6.3");
+              VIRTIO_SPEC_V1_2, "5.13.6.3",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

@@ -28,6 +28,7 @@ static test_result_t test(struct virtio_dev *dev, struct vring *vr)
     return vv_kick_and_wait(dev, vr, 0, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST(I0093, VIRTIO_PCI_DEVICE_IOMMU, test,
+REGISTER_TEST_REQUIRES(I0093, VIRTIO_PCI_DEVICE_IOMMU, test,
               "MAP with virt range wrapping the address space",
-              VIRTIO_SPEC_V1_4, "5.13.6.3");
+              VIRTIO_SPEC_V1_4, "5.13.6.3",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

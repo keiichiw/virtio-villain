@@ -38,6 +38,7 @@ static test_result_t test_iommu_map_max_range(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(I0014, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_max_range,
+REGISTER_TEST_REQUIRES(I0014, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_max_range,
               "Map with virt_end at UINT64_MAX",
-              VIRTIO_SPEC_V1_2, "5.13.6.3");
+              VIRTIO_SPEC_V1_2, "5.13.6.3",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

@@ -44,6 +44,7 @@ static test_result_t test_iommu_probe_huge_len_past_ram(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(I0079, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_probe_huge_len_past_ram,
+REGISTER_TEST_REQUIRES(I0079, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_probe_huge_len_past_ram,
               "IOMMU probe writable response len crosses end of RAM",
-              VIRTIO_SPEC_V1_2, "5.13.6.5");
+              VIRTIO_SPEC_V1_2, "5.13.6.5",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_PROBE), 0);

@@ -32,6 +32,7 @@ static test_result_t test(struct virtio_dev *dev, struct vring *vr)
     return TEST_PASS;
 }
 
-REGISTER_TEST(I0097, VIRTIO_PCI_DEVICE_IOMMU, test,
+REGISTER_TEST_REQUIRES(I0097, VIRTIO_PCI_DEVICE_IOMMU, test,
               "Response status non OK for impossible MAP",
-              VIRTIO_SPEC_V1_4, "5.13.6");
+              VIRTIO_SPEC_V1_4, "5.13.6",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

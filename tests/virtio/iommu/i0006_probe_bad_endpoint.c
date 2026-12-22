@@ -34,6 +34,7 @@ static test_result_t test_iommu_probe_bad_endpoint(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(I0006, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_probe_bad_endpoint,
+REGISTER_TEST_REQUIRES(I0006, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_probe_bad_endpoint,
               "Probe an endpoint not exposed by the device",
-              VIRTIO_SPEC_V1_2, "5.13.6.5");
+              VIRTIO_SPEC_V1_2, "5.13.6.5",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_PROBE), 0);

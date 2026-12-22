@@ -87,7 +87,8 @@ static test_result_t test_iommu_unmap_overlaps_two_maps(struct virtio_dev *dev,
     return submit_chain(dev, vr, page, in_len_u, tail_off_u);
 }
 
-REGISTER_TEST(I0082, VIRTIO_PCI_DEVICE_IOMMU,
+REGISTER_TEST_REQUIRES(I0082, VIRTIO_PCI_DEVICE_IOMMU,
               test_iommu_unmap_overlaps_two_maps,
               "UNMAP straddles boundary between two distinct MAPs",
-              VIRTIO_SPEC_V1_2, "5.13.5.5");
+              VIRTIO_SPEC_V1_2, "5.13.5.5",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

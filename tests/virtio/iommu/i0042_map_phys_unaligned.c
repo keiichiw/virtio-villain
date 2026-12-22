@@ -36,6 +36,7 @@ static test_result_t test_iommu_map_phys_unaligned(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(I0042, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_phys_unaligned,
+REGISTER_TEST_REQUIRES(I0042, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_phys_unaligned,
               "Map with phys_start not aligned to page size",
-              VIRTIO_SPEC_V1_2, "5.13.5.6");
+              VIRTIO_SPEC_V1_2, "5.13.5.6",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

@@ -38,6 +38,7 @@ static test_result_t test_iommu_map_phys_zero(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(I0048, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_phys_zero,
+REGISTER_TEST_REQUIRES(I0048, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_phys_zero,
               "Map with phys_start = 0",
-              VIRTIO_SPEC_V1_2, "5.13.6.3");
+              VIRTIO_SPEC_V1_2, "5.13.6.3",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

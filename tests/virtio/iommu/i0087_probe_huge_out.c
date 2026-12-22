@@ -37,7 +37,8 @@ static test_result_t test_iommu_probe_huge_out(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(I0087, VIRTIO_PCI_DEVICE_IOMMU,
+REGISTER_TEST_REQUIRES(I0087, VIRTIO_PCI_DEVICE_IOMMU,
               test_iommu_probe_huge_out,
               "Probe with 2 GB writable descriptor",
-              VIRTIO_SPEC_V1_2, "5.13.6.5");
+              VIRTIO_SPEC_V1_2, "5.13.6.5",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_PROBE), 0);

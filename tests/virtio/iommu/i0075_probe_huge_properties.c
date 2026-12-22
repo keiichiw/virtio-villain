@@ -35,6 +35,7 @@ static test_result_t test_iommu_probe_huge(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(I0075, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_probe_huge,
+REGISTER_TEST_REQUIRES(I0075, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_probe_huge,
               "PROBE with 4 GiB output descriptor length",
-              VIRTIO_SPEC_V1_2, "5.13.6.6");
+              VIRTIO_SPEC_V1_2, "5.13.6.6",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_PROBE), 0);

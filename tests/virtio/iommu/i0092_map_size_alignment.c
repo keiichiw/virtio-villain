@@ -28,6 +28,7 @@ static test_result_t test(struct virtio_dev *dev, struct vring *vr)
     return vv_kick_and_wait(dev, vr, 0, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST(I0092, VIRTIO_PCI_DEVICE_IOMMU, test,
+REGISTER_TEST_REQUIRES(I0092, VIRTIO_PCI_DEVICE_IOMMU, test,
               "MAP with sub page boundaries",
-              VIRTIO_SPEC_V1_4, "5.13.6.3");
+              VIRTIO_SPEC_V1_4, "5.13.6.3",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

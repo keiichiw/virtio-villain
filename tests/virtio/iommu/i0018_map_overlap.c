@@ -52,6 +52,7 @@ static test_result_t test_iommu_map_overlap(struct virtio_dev *dev,
     return vv_kick_and_wait_n(dev, vr, 0, 2, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST(I0018, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_overlap,
+REGISTER_TEST_REQUIRES(I0018, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_overlap,
               "Map ranges that overlap",
-              VIRTIO_SPEC_V1_2, "5.13.5.6");
+              VIRTIO_SPEC_V1_2, "5.13.5.6",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);

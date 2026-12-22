@@ -36,6 +36,7 @@ static test_result_t test_iommu_map_reserved_flags(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(I0004, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_reserved_flags,
+REGISTER_TEST_REQUIRES(I0004, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_reserved_flags,
               "Map with undefined flag bits set",
-              VIRTIO_SPEC_V1_2, "5.13.6.3");
+              VIRTIO_SPEC_V1_2, "5.13.6.3",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);
