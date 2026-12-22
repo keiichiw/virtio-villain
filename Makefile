@@ -229,10 +229,13 @@ all: virtio $(ALL_ARCH_SUITES_$(RIG_ARCH)) machine
 selftest: $(SELFTESTS)
 lint: $(LINTS)
 clean: $(CLEANS)
+clean-kernel-trees:
+	$(Q)$(PYTHON) -m rig.clean --kernel-trees "$(TARGET)"
 help:
 	@printf '%s\n' "all: Build suites supported by the compiler target" \
 	  "selftest: Run all host tests" \
 	  "lint: Lint all Python" "clean: Remove generated outputs" \
+	  "clean-kernel-trees: Remove kernel sources and build trees but keep the images" \
 	  "help: Show targets" $(HELP_LINES)
 	@printf '%s\n' \
 	  "KERNEL_CONFIGS selects ordered config files. Later files override earlier values." \
@@ -242,4 +245,4 @@ help:
 	  "MSHV uses Microsoft/configs/x86/mshv_defconfig unless KERNEL_CONFIGS replaces the default config." \
 	  "Use --jobs N in KERNEL_ARGS to select kernel parallelism."
 
-.PHONY: all selftest lint clean help
+.PHONY: all selftest lint clean clean-kernel-trees help

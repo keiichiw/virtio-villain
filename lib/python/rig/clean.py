@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 
+from rig.kernel import rebuildable_trees
+
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -37,6 +39,10 @@ def clean(outputs):
 
 def main(argv):
     try:
+        if argv[:1] == ["--kernel-trees"]:
+            argv = [tree for directory in argv[1:] for tree in rebuildable_trees(ROOT / directory)]
+            for tree in argv:
+                print(f"Removing {tree}")
         clean(argv)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"error: {error}", file=sys.stderr)

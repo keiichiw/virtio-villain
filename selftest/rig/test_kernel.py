@@ -1004,5 +1004,33 @@ class FixtureBuildTests(unittest.TestCase):
             request.assert_not_called()
 
 
+class TreeTests(unittest.TestCase):
+    def test_rebuildable_trees_keep_kernels_archives_and_checkouts(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            cache = root / "suite/kernel-cache"
+            extracted = cache / "sources/digest"
+            (extracted / "kernel").mkdir(parents=True)
+            (cache / "source.lock").touch()
+            (cache / "linux-7.3.tar.xz").touch()
+            (cache / "git/identity/commit/.git").mkdir(parents=True)
+            (cache / "git/identity/source.lock").touch()
+            trees = {}
+            for name, copied, booted in (("finished", True, True), ("unfinished", False, False),
+                                         ("uncopied", False, True)):
+                tree = root / "suite" / name / "x86_64"
+                (tree / "arch/x86/boot").mkdir(parents=True)
+                (tree / "inputs.json").touch()
+                (tree / "build.lock").touch()
+                if booted:
+                    (tree / "arch/x86/boot/bzImage").touch()
+                if copied:
+                    (tree.parent / "images").mkdir()
+                    (tree.parent / "images/build-x86_64.json").touch()
+                trees[name] = tree
+            self.assertEqual(BUILD.rebuildable_trees(root),
+                             sorted([extracted, trees["finished"], trees["unfinished"]]))
+
+
 if __name__ == "__main__":
     unittest.main()

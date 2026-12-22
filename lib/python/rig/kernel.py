@@ -248,6 +248,31 @@ def checked_source(cache, release, offline=False):
     return source
 
 
+def rebuildable_trees(root):
+    """Return extracted archive sources and build trees below root.
+
+    A build recreates both. A build tree is listed once its images were copied
+    out or when it holds no boot image. Archives, Git caches, local checkouts
+    and images are never listed.
+    """
+    trees = []
+    for directory, subdirectories, files in os.walk(root):
+        path = Path(directory)
+        if ".git" in subdirectories or ".git" in files:
+            subdirectories.clear()
+        elif "source.lock" in files and "sources" in subdirectories:
+            subdirectories.remove("sources")
+            trees.extend(child for child in (path / "sources").iterdir() if child.is_dir())
+        elif "inputs.json" in files and "build.lock" in files:
+            subdirectories.clear()
+            copied = path.parent / "images" / f"build-{path.name}.json"
+            booted = any((path / "arch" / arch / "boot" / image).is_file()
+                         for arch, image in (("x86", "bzImage"), ("arm64", "Image")))
+            if copied.is_file() or not booted:
+                trees.append(path)
+    return sorted(trees)
+
+
 def git_output(*args):
     return subprocess.check_output(["git", *map(str, args)], text=True).strip()
 
