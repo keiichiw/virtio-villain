@@ -10,28 +10,14 @@
  * RESV_MEM property, verify length is 20, the subtype is RESERVED or
  * MSI, the range is non-empty, and the entry fits in probe_size.
  */
+#include <endian.h>
+
 #include "virtio/iommu_dma_helpers.h"
 
-#define PROBE_T_MASK          0x0fff
-#define PROBE_T_NONE          0
-#define PROBE_T_RESV_MEM      1
 #define RESV_MEM_VALUE_LEN    20   /* subtype(1)+reserved(3)+start(8)+end(8) */
 #define RESV_MEM_T_RESERVED   0
 #define RESV_MEM_T_MSI        1
 #define PROBE_HEADER_LEN      72   /* head(4) + endpoint(4) + reserved[64] */
-
-static uint16_t rd16(const uint8_t *p)
-{
-    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
-}
-
-static uint64_t rd64(const uint8_t *p)
-{
-    uint64_t v = 0;
-    for (int i = 0; i < 8; i++)
-        v |= (uint64_t)p[i] << (8 * i);
-    return v;
-}
 
 static test_result_t test_iommu_probe_resv_mem(struct virtio_dev *dev,
                                                struct vring *vr)
@@ -42,7 +28,7 @@ static test_result_t test_iommu_probe_resv_mem(struct virtio_dev *dev,
     volatile struct virtio_iommu_config *cfg =
         (volatile struct virtio_iommu_config *)dev->device_cfg;
     uint32_t probe_size = cfg->probe_size;
-    if (probe_size < 4)
+    if (probe_size < sizeof(struct virtio_iommu_probe_property))
         return TEST_SKIP;
 
     uint32_t endpoint;
@@ -74,32 +60,38 @@ static test_result_t test_iommu_probe_resv_mem(struct virtio_dev *dev,
     /* Walk the property list. */
     int resv_mem_seen = 0;
     uint32_t off = 0;
-    while (off + 4 <= probe_size) {
-        uint16_t type = rd16(props + off) & PROBE_T_MASK;
-        uint16_t length = rd16(props + off + 2);
+    struct virtio_iommu_probe_property property;
+    while (probe_size - off >= sizeof(property)) {
+        memcpy(&property, props + off, sizeof(property));
+        uint16_t type = le16toh(property.type) & VIRTIO_IOMMU_PROBE_T_MASK;
+        uint16_t length = le16toh(property.length);
 
-        if (type == PROBE_T_NONE)
+        if (type == VIRTIO_IOMMU_PROBE_T_NONE)
             break; /* empty terminator ends the list */
 
-        if ((uint64_t)off + 4 + length > probe_size)
+        if (sizeof(property) + length > probe_size - off)
             TFAIL("property at %u overruns probe_size (len %u)", off, length);
 
-        if (type == PROBE_T_RESV_MEM) {
+        if (type == VIRTIO_IOMMU_PROBE_T_RESV_MEM) {
             if (length != RESV_MEM_VALUE_LEN)
                 TFAIL("RESV_MEM length %u, expected %u", length,
                       RESV_MEM_VALUE_LEN);
-            uint8_t subtype = props[off + 4];
+            const uint8_t *value = props + off + sizeof(property);
+            uint8_t subtype = value[0];
             if (subtype != RESV_MEM_T_RESERVED && subtype != RESV_MEM_T_MSI)
                 TFAIL("RESV_MEM subtype %u unexpected", subtype);
-            uint64_t start = rd64(props + off + 8);
-            uint64_t end = rd64(props + off + 16);
+            uint64_t start, end;
+            memcpy(&start, value + 4, sizeof(start));
+            memcpy(&end, value + 12, sizeof(end));
+            start = le64toh(start);
+            end = le64toh(end);
             if (end < start)
                 TFAIL("RESV_MEM end 0x%llx < start 0x%llx",
                       (unsigned long long)end, (unsigned long long)start);
             resv_mem_seen = 1;
         }
 
-        off += (uint32_t)length + 4;
+        off += sizeof(property) + length;
     }
 
     if (!resv_mem_seen)

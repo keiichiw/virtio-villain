@@ -13,9 +13,6 @@
  */
 #include "virtio/iommu_dma_helpers.h"
 
-#define VIRTIO_IOMMU_PROBE_T_NONE     0
-#define VIRTIO_IOMMU_PROBE_T_RESV_MEM 1
-
 /* Fixed device-readable prefix: head(4) + endpoint(4) + reserved[64]. */
 #define PROBE_HEADER_LEN 72
 
