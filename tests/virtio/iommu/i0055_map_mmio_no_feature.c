@@ -2,10 +2,10 @@
 /*
  * I0055: MAP with MMIO flag without F_MMIO negotiated.
  *
- * The MMIO map flag is gated on the F_MMIO feature bit. Submit
- * a MAP with MAP_F_MMIO set when the driver did not negotiate
- * F_MMIO. The device must reject with UNSUPP or RANGE per spec
- * 5.13.6.3 and 5.13.3.
+ * Submit a MAP with MAP_F_MMIO set without negotiating F_MMIO
+ * and verify the device remains responsive. Spec 5.13.6.3 says
+ * the driver MUST NOT send this request but does not prescribe a
+ * device status for this invalid driver behavior.
  *
  * Spec 5.13.6.3, 5.13.3.
  */
@@ -37,6 +37,7 @@ static test_result_t test_iommu_map_mmio_no_feature(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(I0055, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_mmio_no_feature,
+REGISTER_TEST_REQUIRES(I0055, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_map_mmio_no_feature,
               "Map with MMIO flag without F_MMIO negotiated",
-              VIRTIO_SPEC_V1_2, "5.13.6.3");
+              VIRTIO_SPEC_V1_2, "5.13.6.3",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);
