@@ -98,6 +98,15 @@ struct virtio_iommu_req_probe {
     struct virtio_iommu_req_tail tail;
 } __attribute__((packed));
 
+#define VIRTIO_IOMMU_PROBE_T_MASK     0x0fff
+#define VIRTIO_IOMMU_PROBE_T_NONE     0
+#define VIRTIO_IOMMU_PROBE_T_RESV_MEM 1
+
+struct virtio_iommu_probe_property {
+    uint16_t type;
+    uint16_t length;
+} __attribute__((packed));
+
 #define VIRTIO_IOMMU_FAULT_R_MAPPING 2
 #define VIRTIO_IOMMU_FAULT_F_ADDRESS (1 << 8)
 
