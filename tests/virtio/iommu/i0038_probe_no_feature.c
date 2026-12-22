@@ -2,10 +2,9 @@
 /*
  * I0038: IOMMU PROBE without F_PROBE feature.
  *
- * Submit a PROBE request. If the device did not negotiate
- * VIRTIO_IOMMU_F_PROBE the spec (5.13.6.5) requires it to
- * reject with VIRTIO_IOMMU_S_UNSUPP. The device must not crash
- * even when the request is for a feature it never offered.
+ * Submit a PROBE request without negotiating VIRTIO_IOMMU_F_PROBE
+ * and verify the device remains responsive. Spec 5.13.6.5 says the
+ * device SHOULD return no data but does not prescribe a status code.
  *
  * Spec 5.13.6.5.
  */
@@ -35,5 +34,5 @@ static test_result_t test_iommu_probe_no_feature(struct virtio_dev *dev,
 }
 
 REGISTER_TEST(I0038, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_probe_no_feature,
-              "Probe must report UNSUPP without F_PROBE",
+              "Unnegotiated PROBE leaves device responsive",
               VIRTIO_SPEC_V1_2, "5.13.6.5");
