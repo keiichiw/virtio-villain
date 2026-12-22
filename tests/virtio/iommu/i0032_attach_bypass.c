@@ -3,24 +3,26 @@
  * I0032: IOMMU ATTACH with F_BYPASS flag set.
  *
  * Submit ATTACH with the per-attach F_BYPASS flag (bit 0). The
- * endpoint should be attached in bypass mode if the device
- * negotiated VIRTIO_IOMMU_F_BYPASS_CONFIG. If the feature is
- * not present the device may reject with UNSUPP, but must not
- * crash either way.
+ * endpoint should be attached in bypass mode after negotiating
+ * VIRTIO_IOMMU_F_BYPASS_CONFIG.
  *
  * Spec 5.13.5.1.
  */
 #include "virtio/virtio_test.h"
-#include "virtio/virtio_iommu.h"
+#include "virtio/iommu_dma_helpers.h"
 
 static test_result_t test_iommu_attach_bypass(struct virtio_dev *dev,
                                               struct vring *vr)
 {
+    if (!virtio_pci_feature_offered(dev, VIRTIO_IOMMU_F_BYPASS_CONFIG))
+        TSKIP("virtio-iommu does not offer BYPASS_CONFIG");
+    uint32_t endpoint;
+    VV_TRY(iommu_blk_endpoint(&endpoint));
     struct virtio_iommu_req_attach *req = rig_alloc_pages(1);
 
     req->head.type = VIRTIO_IOMMU_T_ATTACH;
     req->domain    = 1;
-    req->endpoint  = 0;
+    req->endpoint  = endpoint;
     req->flags     = VIRTIO_IOMMU_ATTACH_F_BYPASS;
     req->tail.status = 0xFF;
 
@@ -33,9 +35,13 @@ static test_result_t test_iommu_attach_bypass(struct virtio_dev *dev,
     vring_raw_set_desc(vr, 1, tail_phys, sizeof(req->tail),
                        VRING_DESC_F_WRITE, 0);
 
-    return vv_submit_and_wait(dev, vr, 0);
+    VV_TRY(vv_submit_and_wait(dev, vr, 0));
+    if (req->tail.status != VIRTIO_IOMMU_S_OK)
+        TFAIL("bypass attach status %u", req->tail.status);
+    return TEST_PASS;
 }
 
-REGISTER_TEST(I0032, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_attach_bypass,
+REGISTER_TEST_REQUIRES(I0032, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_attach_bypass,
               "Attach with F_BYPASS flag set",
-              VIRTIO_SPEC_V1_2, "5.13.5.1");
+              VIRTIO_SPEC_V1_2, "5.13.5.1",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_BYPASS_CONFIG), 0);
