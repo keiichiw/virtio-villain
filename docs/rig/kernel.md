@@ -262,6 +262,11 @@ Each output directory contains architecture specific build trees and an
 `bzImage-x86_64`. The ARM image is `Image-arm64`. Each build also
 exports the effective config, build metadata and SHA256 checksums.
 
+`make clean-kernel-trees` removes the extracted archive sources and build
+trees below `TARGET`, which a build recreates. A build tree stays when it
+holds a boot image that was never copied to `images/`. Archives, Git
+caches, local checkouts and `images/` stay, so appliances keep booting.
+
 Use `--result PATH` to write a JSON build result after a successful build.
 It reports the selected architecture, produced image paths and their SHA256
 digests. AMD64 uses the architecture identifier `x86_64`. AArch64 uses
