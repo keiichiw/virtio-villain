@@ -8,24 +8,53 @@
  * after the first detach exercises domain reuse semantics where a
  * VMM that ties domain state to the first endpoint will trip up.
  */
-#include "virtio/virtio_test.h"
-#include "virtio/virtio_iommu.h"
-
-static int submit_pair(struct vring *vr, uint16_t slot, uint64_t req_phys,
-                       size_t in_len, size_t tail_off, uint16_t next_used)
-{
-    vring_raw_set_desc(vr, slot, req_phys, in_len, VRING_DESC_F_NEXT,
-                       (uint16_t)(slot + 1));
-    vring_raw_set_desc(vr, (uint16_t)(slot + 1), req_phys + tail_off,
-                       (uint32_t)(in_len + 4 - tail_off),
-                       VRING_DESC_F_WRITE, 0);
-    vring_raw_set_avail(vr, next_used, slot);
-    return 0;
-}
+#include "virtio/iommu_dma_helpers.h"
 
 static test_result_t test_iommu_domain_reuse(struct virtio_dev *dev,
                                              struct vring *vr)
 {
+    struct virtio_dev blk, net;
+    if (virtio_pci_find(VIRTIO_PCI_DEVICE_BLK, &blk) < 0 ||
+        virtio_pci_find(VIRTIO_PCI_DEVICE_NET, &net) < 0)
+        TSKIP("test requires virtio-blk and virtio-net endpoints");
+    if (!virtio_pci_feature_offered(&blk, VIRTIO_F_ACCESS_PLATFORM) ||
+        !virtio_pci_feature_offered(&net, VIRTIO_F_ACCESS_PLATFORM))
+        TSKIP("both endpoints must be behind the platform IOMMU");
+
+    uint32_t ep0, ep1;
+    VV_TRY(iommu_pci_endpoint(blk.slot, &ep0));
+    VV_TRY(iommu_pci_endpoint(net.slot, &ep1));
+
+    uint64_t virt0 = 0x80000, virt1 = 0x90000;
+    if (virtio_pci_feature_offered(dev, VIRTIO_IOMMU_F_INPUT_RANGE)) {
+        if (!dev->device_cfg ||
+            dev->device_cfg_length < sizeof(struct iommu_config))
+            TFAIL("missing IOMMU input range configuration");
+        volatile struct iommu_config *cfg = dev->device_cfg;
+        virt0 = cfg->input_range.start;
+        if ((virt0 & (PAGE_SIZE - 1)) ||
+            !(cfg->page_size_mask & PAGE_SIZE) ||
+            cfg->input_range.end < virt0 ||
+            cfg->input_range.end - virt0 < 2 * PAGE_SIZE - 1)
+            TSKIP("IOMMU input range has no two usable pages");
+        virt1 = virt0 + PAGE_SIZE;
+    }
+
+    uint32_t dom = 9;
+    if (virtio_pci_feature_offered(dev, VIRTIO_IOMMU_F_DOMAIN_RANGE)) {
+        if (!dev->device_cfg ||
+            dev->device_cfg_length < sizeof(struct iommu_config))
+            TFAIL("missing IOMMU domain range configuration");
+        volatile struct iommu_config *cfg = dev->device_cfg;
+        dom = cfg->domain_range.start;
+        if (dom == 0)
+            dom++;
+        if (dom > cfg->domain_range.end)
+            TSKIP("IOMMU domain range has no nonzero domain");
+    }
+
+    void *backing0 = rig_alloc_pages(1);
+    void *backing1 = rig_alloc_pages(1);
     struct virtio_iommu_req_attach *a0 = rig_alloc_pages(1);
     struct virtio_iommu_req_map    *m0 = rig_alloc_pages(1);
     struct virtio_iommu_req_unmap  *u0 = rig_alloc_pages(1);
@@ -39,72 +68,61 @@ static test_result_t test_iommu_domain_reuse(struct virtio_dev *dev,
     memset(a1, 0, sizeof(*a1)); memset(m1, 0, sizeof(*m1));
     memset(u1, 0, sizeof(*u1)); memset(d1, 0, sizeof(*d1));
 
-    const uint32_t dom = 9;
-
     a0->head.type = VIRTIO_IOMMU_T_ATTACH;
-    a0->domain = dom; a0->endpoint = 0; a0->tail.status = 0xFF;
+    a0->domain = dom; a0->endpoint = ep0; a0->tail.status = 0xFF;
     m0->head.type = VIRTIO_IOMMU_T_MAP;
-    m0->domain = dom; m0->virt_start = 0x80000; m0->virt_end = 0x80FFF;
-    m0->phys_start = 0x100000;
+    m0->domain = dom; m0->virt_start = virt0;
+    m0->virt_end = virt0 + PAGE_SIZE - 1;
+    m0->phys_start = rig_virt_to_phys(backing0);
     m0->flags = VIRTIO_IOMMU_MAP_F_READ | VIRTIO_IOMMU_MAP_F_WRITE;
     m0->tail.status = 0xFF;
     u0->head.type = VIRTIO_IOMMU_T_UNMAP;
-    u0->domain = dom; u0->virt_start = 0x80000; u0->virt_end = 0x80FFF;
+    u0->domain = dom; u0->virt_start = virt0;
+    u0->virt_end = virt0 + PAGE_SIZE - 1;
     u0->tail.status = 0xFF;
     d0->head.type = VIRTIO_IOMMU_T_DETACH;
-    d0->domain = dom; d0->endpoint = 0; d0->tail.status = 0xFF;
+    d0->domain = dom; d0->endpoint = ep0; d0->tail.status = 0xFF;
 
     a1->head.type = VIRTIO_IOMMU_T_ATTACH;
-    a1->domain = dom; a1->endpoint = 1; a1->tail.status = 0xFF;
+    a1->domain = dom; a1->endpoint = ep1; a1->tail.status = 0xFF;
     m1->head.type = VIRTIO_IOMMU_T_MAP;
-    m1->domain = dom; m1->virt_start = 0x90000; m1->virt_end = 0x90FFF;
-    m1->phys_start = 0x110000;
+    m1->domain = dom; m1->virt_start = virt1;
+    m1->virt_end = virt1 + PAGE_SIZE - 1;
+    m1->phys_start = rig_virt_to_phys(backing1);
     m1->flags = VIRTIO_IOMMU_MAP_F_READ | VIRTIO_IOMMU_MAP_F_WRITE;
     m1->tail.status = 0xFF;
     u1->head.type = VIRTIO_IOMMU_T_UNMAP;
-    u1->domain = dom; u1->virt_start = 0x90000; u1->virt_end = 0x90FFF;
+    u1->domain = dom; u1->virt_start = virt1;
+    u1->virt_end = virt1 + PAGE_SIZE - 1;
     u1->tail.status = 0xFF;
     d1->head.type = VIRTIO_IOMMU_T_DETACH;
-    d1->domain = dom; d1->endpoint = 1; d1->tail.status = 0xFF;
+    d1->domain = dom; d1->endpoint = ep1; d1->tail.status = 0xFF;
 
-    struct {
-        void *p;
-        size_t in;
-    } steps[8] = {
-        { a0, (size_t)((uint8_t *)&a0->tail - (uint8_t *)a0) },
-        { m0, (size_t)((uint8_t *)&m0->tail - (uint8_t *)m0) },
-        { u0, (size_t)((uint8_t *)&u0->tail - (uint8_t *)u0) },
-        { d0, (size_t)((uint8_t *)&d0->tail - (uint8_t *)d0) },
-        { a1, (size_t)((uint8_t *)&a1->tail - (uint8_t *)a1) },
-        { m1, (size_t)((uint8_t *)&m1->tail - (uint8_t *)m1) },
-        { u1, (size_t)((uint8_t *)&u1->tail - (uint8_t *)u1) },
-        { d1, (size_t)((uint8_t *)&d1->tail - (uint8_t *)d1) },
+    const struct {
+        void *req;
+        uint32_t len;
+    } steps[] = {
+        {a0, sizeof(*a0)}, {m0, sizeof(*m0)},
+        {u0, sizeof(*u0)}, {d0, sizeof(*d0)},
+        {a1, sizeof(*a1)}, {m1, sizeof(*m1)},
+        {u1, sizeof(*u1)}, {d1, sizeof(*d1)},
     };
 
-    if (vr->size < 16)
-        return TEST_SKIP;
-
-    for (int i = 0; i < 8; i++) {
-        uint64_t phys = rig_virt_to_phys(steps[i].p);
-        submit_pair(vr, (uint16_t)(i * 2), phys, steps[i].in,
-                    steps[i].in, (uint16_t)i);
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        uint32_t in_len = steps[i].len - sizeof(struct virtio_iommu_req_tail);
+        uint8_t *req = steps[i].req;
+        struct virtio_iommu_req_tail *tail = (void *)(req + in_len);
+        vv_desc(vr, 0, req, in_len, VRING_DESC_F_NEXT, 1);
+        vv_desc(vr, 1, tail, sizeof(*tail), VRING_DESC_F_WRITE, 0);
+        VV_TRY(vv_submit_and_wait(dev, vr, 0));
+        if (tail->status != VIRTIO_IOMMU_S_OK)
+            TFAIL("IOMMU request %zu returned status %u, expected S_OK",
+                  i + 1, tail->status);
     }
-    vring_raw_set_avail_idx(vr, 8);
-
-    __sync_synchronize();
-    virtio_pci_kick(dev, vr->queue);
-
-    int elapsed = 0;
-    while (elapsed < VV_TIMEOUT_MS * 1000) {
-        usleep(10000);
-        __sync_synchronize();
-        if (vr->used->idx >= 8)
-            return TEST_PASS;
-        elapsed += 10000;
-    }
-    TREJECT("no device response within timeout");
+    return TEST_PASS;
 }
 
-REGISTER_TEST(I0071, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_domain_reuse,
+REGISTER_TEST_REQUIRES(I0071, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_domain_reuse,
               "Same domain shared between two endpoints sequentially",
-              VIRTIO_SPEC_V1_2, "5.13.5");
+              VIRTIO_SPEC_V1_2, "5.13.5",
+              VV_FEATURE_BIT(VIRTIO_IOMMU_F_MAP_UNMAP), 0);
