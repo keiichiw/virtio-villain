@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "machine/acpi.h"
+#include "machine/aml.h"
 
 #define SYSLOG_ACTION_READ_ALL 3
 #define SYSLOG_ACTION_SIZE_BUFFER 10
@@ -333,4 +334,33 @@ int machine_ram_ranges(struct machine_range *ranges, size_t max, size_t *count, 
     }
     fclose(stream);
     return 0;
+}
+
+#define PM1_SLP_TYP_SHIFT 10
+#define PM1_SLP_TYP_MASK (0x7u << PM1_SLP_TYP_SHIFT)
+#define PM1_SLP_EN (1u << 13)
+#define SLEEP_SLP_TYP_SHIFT 2
+
+int machine_sleep_enter(const struct machine_fadt *fadt, unsigned type, char *error,
+                        size_t error_size)
+{
+    if (fadt->flags & ACPI_FADT_HW_REDUCED_ACPI)
+        return machine_space_write(fadt->sleep_control.space, fadt->sleep_control.address, 1,
+                                   type << SLEEP_SLP_TYP_SHIFT | ACPI_SLEEP_SLP_EN, error,
+                                   error_size);
+    struct acpi_gas control = machine_fadt_block(&fadt->x_pm1a_control, fadt->pm1a_control);
+    uint32_t value;
+    if (machine_space_read(control.space, control.address, 2, &value, error, error_size) < 0)
+        return -1;
+    value = (value & ~PM1_SLP_TYP_MASK) | type << PM1_SLP_TYP_SHIFT | PM1_SLP_EN;
+    return machine_space_write(control.space, control.address, 2, value, error, error_size);
+}
+
+int machine_reset(const struct machine_fadt *fadt, char *error, size_t error_size)
+{
+    if (!(fadt->flags & ACPI_FADT_RESET_REG_SUP) || !fadt->reset.address ||
+        fadt->reset.space == ACPI_SPACE_PCI_CONFIG)
+        return 0;
+    return machine_space_write(fadt->reset.space, fadt->reset.address, 1, fadt->reset_value,
+                               error, error_size) < 0 ? -1 : 1;
 }

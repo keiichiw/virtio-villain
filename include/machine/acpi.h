@@ -104,6 +104,18 @@ struct machine_fadt {
 
 int machine_fadt_read(struct machine_fadt *fadt, char *error, size_t error_size);
 
+/* ACPI 6.6 Table 4.19 Sleep Control Register */
+#define ACPI_SLEEP_SLP_EN (1u << 5)
+
+/* Write SLP_TYP type with SLP_EN to PM1a_CNT or to SLEEP_CONTROL_REG when HW-reduced. */
+int machine_sleep_enter(const struct machine_fadt *fadt, unsigned type, char *error,
+                        size_t error_size);
+/*
+ * Write RESET_VALUE to RESET_REG. Return 1 after the write, 0 when the FADT
+ * describes no reset register and -1 on error.
+ */
+int machine_reset(const struct machine_fadt *fadt, char *error, size_t error_size);
+
 struct machine_range {
     uint64_t start, end;
 };

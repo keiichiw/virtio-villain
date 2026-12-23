@@ -22,11 +22,6 @@
 #include "machine/aml.h"
 #include "machine/guest.h"
 
-#define PM1_SLP_TYP_SHIFT 10
-#define PM1_SLP_TYP_MASK (0x7u << PM1_SLP_TYP_SHIFT)
-#define PM1_SLP_EN (1u << 13)
-#define SLEEP_SLP_TYP_SHIFT 2
-#define SLEEP_SLP_EN (1u << 5)
 /* Lets the VMM print each note before a write that might stop the VM. */
 #define SETTLE_US 200000
 
@@ -48,21 +43,6 @@ static int sleep_types(uint8_t *used, int *soft_off, char *error, size_t error_s
     }
     machine_aml_release(&aml);
     return 0;
-}
-
-static int write_sleep(const struct machine_fadt *fadt, unsigned type, char *error,
-                       size_t error_size)
-{
-    if (fadt->flags & ACPI_FADT_HW_REDUCED_ACPI)
-        return machine_space_write(fadt->sleep_control.space, fadt->sleep_control.address, 1,
-                                   type << SLEEP_SLP_TYP_SHIFT | SLEEP_SLP_EN, error,
-                                   error_size);
-    struct acpi_gas control = machine_fadt_block(&fadt->x_pm1a_control, fadt->pm1a_control);
-    uint32_t value;
-    if (machine_space_read(control.space, control.address, 2, &value, error, error_size) < 0)
-        return -1;
-    value = (value & ~PM1_SLP_TYP_MASK) | type << PM1_SLP_TYP_SHIFT | PM1_SLP_EN;
-    return machine_space_write(control.space, control.address, 2, value, error, error_size);
 }
 
 static test_result_t sleep_and_reset(void *context)
@@ -94,7 +74,7 @@ static test_result_t sleep_and_reset(void *context)
         printf(RIG_TAG "-note writing SLP_TYP %u with SLP_EN\n", type);
         fflush(stdout);
         usleep(SETTLE_US);
-        if (write_sleep(&fadt, type, error, sizeof(error)) < 0)
+        if (machine_sleep_enter(&fadt, type, error, sizeof(error)) < 0)
             TINFRA("%s", error);
         usleep(SETTLE_US);
         ++written;
@@ -103,7 +83,7 @@ static test_result_t sleep_and_reset(void *context)
         uint8_t complement = (uint8_t)~fadt.reset_value;
         if (fadt.sleep_control.address == fadt.reset.address &&
             fadt.sleep_control.space == fadt.reset.space)
-            complement &= (uint8_t)~SLEEP_SLP_EN;
+            complement &= (uint8_t)~ACPI_SLEEP_SLP_EN;
         uint8_t values[2] = {0, complement};
         for (unsigned i = 0; i < 2; ++i) {
             if (values[i] & fadt.reset_value)
