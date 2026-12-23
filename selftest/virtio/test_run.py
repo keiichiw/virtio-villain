@@ -2149,6 +2149,15 @@ def test_xfail_summary():
     assert "XFAIL (expected failure" in r.stdout
 
 
+def test_wontfix_summary():
+    """A WONTFIX test passes the run and is listed in the WONTFIX block."""
+    r = run_runner("WONTFIX")
+    assert r.returncode == 0, r.stdout
+    assert "[WONTFIX]" in r.stdout
+    assert "1 wontfix" in r.stdout
+    assert "WONTFIX (known deviation" in r.stdout
+
+
 def test_xpass_summary():
     """An XPASS test fails the run so the stale xfail marker is noticed."""
     r = run_runner("XPASS")
@@ -2181,6 +2190,7 @@ def _sample_results():
         ("X0004", "REJECT", "silent"),
         ("X0005", "XFAIL", "known bug"),
         ("X0006", "XPASS", "marker stale"),
+        ("X0007", "WONTFIX", "accepted"),
     ]
 
 
@@ -2198,10 +2208,10 @@ def test_unit_build_results_doc_counts():
     assert doc["tool"] == "virt-villain"
     assert doc["backend"] == "ch"
     assert doc["vmm"] == "/bin/ch"
-    assert doc["total"] == 7
+    assert doc["total"] == 8
     c = doc["counts"]
     assert c == {"pass": 1, "fail": 1, "reject": 1, "wedged": 1,
-                 "skip": 1, "xfail": 1, "xpass": 1, "retried": 0}
+                 "skip": 1, "xfail": 1, "xpass": 1, "wontfix": 1, "retried": 0}
 
 
 def test_unit_build_results_doc_per_test_fields():
@@ -2249,17 +2259,18 @@ def test_unit_format_results_junit_classification():
     xml = rig_results.format_junit(doc)
     root = ET.fromstring(xml)
     suite = root.find("testsuite")
-    assert suite.get("tests") == "7"
+    assert suite.get("tests") == "8"
     # FAIL, WEDGED and XPASS all count as JUnit failures.
     assert suite.get("failures") == "3"
-    # SKIP and XFAIL count as skipped.
-    assert suite.get("skipped") == "2"
+    # SKIP, XFAIL and WONTFIX count as skipped.
+    assert suite.get("skipped") == "3"
     cases = {c.get("name"): c for c in suite.findall("testcase")}
     assert cases["X0001"].find("failure") is not None
     assert cases["X0002"].find("failure") is not None
     assert cases["X0006"].find("failure") is not None
     assert cases["X0003"].find("skipped") is not None
     assert cases["X0005"].find("skipped") is not None
+    assert cases["X0007"].find("skipped") is not None
     # PASS and REJECT are plain testcases.
     assert cases["RNG0001"].find("failure") is None
     assert cases["RNG0001"].find("skipped") is None

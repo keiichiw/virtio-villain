@@ -53,7 +53,7 @@ int rig_run_tests(const struct rig_appliance *suite, const char *selection,
     unsigned char *enabled = NULL;
     char *names = NULL;
     unsigned passed = 0, failed = 0, skipped = 0, infra = 0;
-    unsigned xfailed = 0, xpassed = 0;
+    unsigned xfailed = 0, xpassed = 0, wontfix = 0;
     int status = 2;
     const char *prefix = suite->protocol_prefix, *tag = suite->tag;
     printf("%s-BEGIN %s %s\n", prefix, run_id, suite->contract);
@@ -154,6 +154,8 @@ int rig_run_tests(const struct rig_appliance *suite, const char *selection,
             ++xfailed;
         } else if (result == TEST_XPASS) {
             ++xpassed;
+        } else if (result == TEST_WONTFIX) {
+            ++wontfix;
         } else if (result == TEST_INFRA) {
             ++infra;
         } else {
@@ -162,13 +164,16 @@ int rig_run_tests(const struct rig_appliance *suite, const char *selection,
         }
         printf("%s-RESULT %s %s %s\n", prefix, run_id, tests[i]->name, verdict);
     }
-    if (!passed && !failed && !xfailed && !xpassed && !infra) {
+    if (!passed && !failed && !xfailed && !xpassed && !wontfix && !infra) {
         printf("%s-infra no assertions executed\n", tag);
         infra = 1;
     }
     status = infra ? 2 : (failed || xpassed) ? 1 : 0;
 summary:
-    if (xfailed || xpassed)
+    if (wontfix)
+        printf("%s-SUMMARY %s %u %u %u %u %u %u %u\n",
+               prefix, run_id, passed, failed, skipped, infra, xfailed, xpassed, wontfix);
+    else if (xfailed || xpassed)
         printf("%s-SUMMARY %s %u %u %u %u %u %u\n",
                prefix, run_id, passed, failed, skipped, infra, xfailed, xpassed);
     else

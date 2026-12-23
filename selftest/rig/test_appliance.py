@@ -29,8 +29,10 @@ IDENTITY = {"tag": "ex", "protocol_prefix": "EX"}
 
 def output(verdict="PASS"):
     counts = {"PASS": "1 0 0 0", "FAIL": "0 1 0 0", "SKIP": "0 0 1 1",
-              "XFAIL": "0 0 0 0 1 0", "XPASS": "0 0 0 0 0 1", "INFRA": "0 0 0 1"}
-    code = {"PASS": 0, "FAIL": 1, "SKIP": 2, "XFAIL": 0, "XPASS": 1, "INFRA": 2}[verdict]
+              "XFAIL": "0 0 0 0 1 0", "XPASS": "0 0 0 0 0 1", "WONTFIX": "0 0 0 0 0 0 1",
+              "INFRA": "0 0 0 1"}
+    code = {"PASS": 0, "FAIL": 1, "SKIP": 2, "XFAIL": 0, "XPASS": 1, "WONTFIX": 0,
+            "INFRA": 2}[verdict]
     return ("EX-BEGIN token example-v1\nEX-RUN token EX001\n"
             f"EX-RESULT token EX001 {verdict}\n"
             f"EX-SUMMARY token {counts[verdict]}\nEX-END token {code}\n")
@@ -81,7 +83,7 @@ class ResultTests(unittest.TestCase):
 
     def test_pass_fail_and_unsupported(self):
         for verdict, status in (("PASS", 0), ("FAIL", 1), ("SKIP", 2),
-                                ("XFAIL", 0), ("XPASS", 1), ("INFRA", 2)):
+                                ("XFAIL", 0), ("XPASS", 1), ("WONTFIX", 0), ("INFRA", 2)):
             with self.subTest(verdict=verdict):
                 self.assertEqual(parse(output(verdict))["status"], status)
 
@@ -106,6 +108,7 @@ class ResultTests(unittest.TestCase):
             output("SKIP").replace("0 0 1 1", "0 0 1 0").replace("token 2\n", "token 0\n"),
             output("XFAIL").replace("0 0 0 0 1 0", "0 0 0 0"),
             output("XPASS").replace("0 0 0 0 0 1", "0 0 0 0"),
+            output("WONTFIX").replace("0 0 0 0 0 0 1", "0 0 0 0 0 0"),
             output("XPASS").replace("EX-END token 1", "EX-END token 0"),
             output("INFRA").replace("0 0 0 1", "0 0 0 0").replace(
                 "EX-END token 2", "EX-END token 0"),
@@ -1570,7 +1573,7 @@ class HumanOutputTests(unittest.TestCase):
     def test_specification_fields_survive_repetitions_and_failed_runs(self):
         info = ("register values", "6.0b", "7.8")
         for verdict, status in (("PASS", 0), ("FAIL", 1), ("INFRA", 2),
-                                ("XFAIL", 0), ("XPASS", 1)):
+                                ("XFAIL", 0), ("XPASS", 1), ("WONTFIX", 0)):
             with self.subTest(verdict=verdict), tempfile.TemporaryDirectory() as work:
                 root = Path(work)
                 image = root / "image"
@@ -2012,18 +2015,22 @@ class IntegrationTests(unittest.TestCase):
         for mode, verdict, status in (
                 ("xfail", "XFAIL", 0), ("xfail-pass", "XPASS", 1),
                 ("xfail-cleanup", "FAIL", 1), ("xfail-skip", "SKIP", 2),
-                ("xfail-wedged", "FAIL", 1)):
+                ("xfail-wedged", "FAIL", 1),
+                ("wontfix", "WONTFIX", 0), ("wontfix-cleanup", "FAIL", 1)):
+            name = "EX003" if mode.startswith("xfail") else "EX001"
             with self.subTest(mode=mode):
                 result = subprocess.run(
-                    [str(self.binary), mode, "EX003"], capture_output=True, text=True)
+                    [str(self.binary), mode, name], capture_output=True, text=True)
                 self.assertEqual(result.returncode, status, result.stderr + result.stdout)
-                parsed = parse(result.stdout, ("EX003",))
+                parsed = parse(result.stdout, (name,))
                 self.assertEqual(parsed["status"], status)
-                self.assertEqual(parsed["tests"], {"EX003": verdict})
+                self.assertEqual(parsed["tests"], {name: verdict})
                 self.assertEqual(parsed["summary"][verdict.lower()], 1)
 
     def test_expected_failures_reach_host_reports_and_exit_status(self):
-        for mode, verdict, status in (("xfail", "XFAIL", 0), ("xfail-pass", "XPASS", 1)):
+        for name, mode, verdict, status in (
+                ("EX003", "xfail", "XFAIL", 0), ("EX003", "xfail-pass", "XPASS", 1),
+                ("EX001", "wontfix", "WONTFIX", 0)):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as work:
                 root = Path(work)
                 binary = self.binary
@@ -2037,12 +2044,13 @@ class IntegrationTests(unittest.TestCase):
                 args = appliance.parse_args(suite, [
                     "--kernel", str(binary), "--output", str(root / "results")])
                 with contextlib.redirect_stdout(io.StringIO()) as captured:
-                    self.assertEqual(appliance.launch(suite, args, ["EX003"]), status)
+                    self.assertEqual(appliance.launch(suite, args, [name]), status)
                 self.assertIn(f"[{verdict}]", captured.getvalue())
                 self.assertIn(f"1 {verdict.lower()}", captured.getvalue())
+                self.assertEqual("layout is fixed" in captured.getvalue(), verdict == "WONTFIX")
                 report = json.loads((root / "results/results.json").read_text())
                 self.assertEqual(report["status"], status)
-                self.assertEqual(report["runs"][0]["tests"], {"EX003": verdict})
+                self.assertEqual(report["runs"][0]["tests"], {name: verdict})
                 self.assertEqual(report["runs"][0]["summary"][verdict.lower()], 1)
 
     def test_binary_catalog_carries_reference_fields_for_every_entry(self):

@@ -35,6 +35,13 @@
     return TEST_SKIP; \
 } while (0)
 
+/* The device violates the requirement, but the deviation will not be fixed. Give the reason. */
+#define TWONTFIX(fmt, ...) do { \
+    printf(RIG_TAG "-wontfix %s:%d: " fmt "\n", __FILE__, __LINE__, ##__VA_ARGS__); \
+    fflush(stdout); \
+    return TEST_WONTFIX; \
+} while (0)
+
 #define TINFRA(fmt, ...) do { \
     printf(RIG_TAG "-infra %s:%d: " fmt "\n", __FILE__, __LINE__, ##__VA_ARGS__); \
     fflush(stdout); \
@@ -49,7 +56,8 @@ typedef enum {
     TEST_REJECT,
     TEST_XFAIL,
     TEST_XPASS,
-    TEST_INFRA
+    TEST_INFRA,
+    TEST_WONTFIX
 } test_result_t;
 
 static inline const char *rig_result_name(test_result_t result)
@@ -63,6 +71,7 @@ static inline const char *rig_result_name(test_result_t result)
     case TEST_XFAIL:  return "XFAIL";
     case TEST_XPASS:  return "XPASS";
     case TEST_INFRA:  return "INFRA";
+    case TEST_WONTFIX: return "WONTFIX";
     }
     return "????";
 }

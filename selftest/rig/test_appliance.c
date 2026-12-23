@@ -24,7 +24,8 @@ static test_result_t cleanup(void *pointer)
     assert(context->resource == 42);
     context->resource = 0;
     ++released;
-    if (!strcmp(mode, "cleanup") || !strcmp(mode, "xfail-cleanup"))
+    if (!strcmp(mode, "cleanup") || !strcmp(mode, "xfail-cleanup") ||
+        !strcmp(mode, "wontfix-cleanup"))
         TFAIL("injected cleanup failure");
     return TEST_PASS;
 }
@@ -36,6 +37,8 @@ static test_result_t first(struct context *context)
         TFAIL("injected assertion failure");
     if (!strcmp(mode, "skip") || !strcmp(mode, "xfail-skip"))
         TSKIP("optional capability unavailable");
+    if (!strcmp(mode, "wontfix") || !strcmp(mode, "wontfix-cleanup"))
+        TWONTFIX("layout is fixed");
     if (!strcmp(mode, "xfail-wedged"))
         TWEDGED("injected execution failure");
     return TEST_PASS;

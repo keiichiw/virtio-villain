@@ -105,6 +105,9 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(plain[17:62], "x" * 44 + "~")
         self.assertEqual(re.sub(r"\x1b\[[0-9;]*m", "", colored), plain)
         self.assertTrue(colored.startswith("\033[31m[FAIL]  \033[0m"))
+        wont_fix = reporting.format_test_line("B0001", "WONTFIX", info, 100)
+        self.assertEqual(len(wont_fix), 80)
+        self.assertEqual(wont_fix.index("1.3"), plain.index("1.3"))
         self.assertEqual(reporting.desc_column_width(200, 40, 35), 40)
         self.assertEqual(reporting.desc_column_width(60, 40, 35), 25)
         self.assertEqual(reporting.desc_column_width(30, 40, 35), 10)
@@ -113,7 +116,7 @@ class ReportingTests(unittest.TestCase):
         counts = dict.fromkeys(reporting.STYLES, 1)
         counts["PASS"] = 2
         expected = ("\n2/9 tests passed, 1 failed, 1 rejected, 1 wedged, "
-                    "1 skipped, 1 xfail, 1 xpass, 1 infra, 1 retried")
+                    "1 skipped, 1 xfail, 1 xpass, 1 wontfix, 1 infra, 1 retried")
         self.assertEqual(reporting.format_summary(counts, 9), expected)
         colored = reporting.format_summary(counts, 9, color=True)
         self.assertEqual(re.sub(r"\x1b\[[0-9;]*m", "", colored), expected)

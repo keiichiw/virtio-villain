@@ -48,6 +48,10 @@ case "$test_name" in
         echo "[vv] virt-villain"
         echo "[XFAIL] XFAIL"
         ;;
+    WONTFIX)
+        echo "[vv] mock"
+        echo "[WONTFIX] WONTFIX"
+        ;;
     XPASS)
         echo "[vv] virt-villain"
         echo "[XPASS] XPASS"

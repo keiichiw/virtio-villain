@@ -132,6 +132,7 @@ class Session:
     LISTS = (
         ("WEDGED", "\033[33m", "WEDGED (device needs reset):"),
         ("XFAIL", "\033[34m", "XFAIL (expected failure, known bug or limitation):"),
+        ("WONTFIX", "\033[34m", "WONTFIX (known deviation that will not be fixed):"),
         ("XPASS", "\033[31m", "XPASS (xfail marker is stale, remove it):"),
     )
 

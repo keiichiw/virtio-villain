@@ -5,9 +5,9 @@ import json
 import re
 import xml.etree.ElementTree as ET
 
-VERDICTS = ("XPASS", "XFAIL", "FAIL", "REJECT", "WEDGED", "SKIP", "PASS")
+VERDICTS = ("XPASS", "XFAIL", "WONTFIX", "FAIL", "REJECT", "WEDGED", "SKIP", "PASS")
 FAILURES = frozenset({"FAIL", "WEDGED", "XPASS"})
-SKIPPED = frozenset({"SKIP", "XFAIL"})
+SKIPPED = frozenset({"SKIP", "XFAIL", "WONTFIX"})
 MARKER = re.compile(r"\[(?:%s)\]" % "|".join(VERDICTS))
 KERNEL_LOG = r"\[\s*\d+\.\d+\][^\n]*(?:\n|$)"
 
@@ -16,11 +16,12 @@ KERNEL_LOG = r"\[\s*\d+\.\d+\][^\n]*(?:\n|$)"
 _RANK = {
     "FAIL": 0, "WEDGED": 1, "XPASS": 2,
     "REJECT": 4, "PASS": 5, "SKIP": 6, "XFAIL": 7,
+    "WONTFIX": 8,
 }
 _COUNTS = (
     ("pass", "PASS"), ("fail", "FAIL"), ("reject", "REJECT"),
     ("wedged", "WEDGED"), ("skip", "SKIP"), ("xfail", "XFAIL"),
-    ("xpass", "XPASS"),
+    ("xpass", "XPASS"), ("wontfix", "WONTFIX"),
 )
 
 
@@ -235,8 +236,8 @@ def format_json(doc):
 def format_junit(doc):
     """Render a results document as JUnit XML.
 
-    FAIL, WEDGED and XPASS map to failure elements. SKIP and XFAIL map
-    to skipped elements. PASS and REJECT are plain passing test cases.
+    FAIL, WEDGED and XPASS map to failure elements. SKIP, XFAIL
+    and WONTFIX map to skipped elements. PASS and REJECT are plain passing test cases.
     """
     counts = doc["counts"]
     attrs = {
@@ -244,7 +245,7 @@ def format_junit(doc):
         "tests": str(doc["total"]),
         "failures": str(counts["fail"] + counts["wedged"] + counts["xpass"]),
         "errors": "0",
-        "skipped": str(counts["skip"] + counts["xfail"]),
+        "skipped": str(counts["skip"] + counts["xfail"] + counts["wontfix"]),
     }
     root = ET.Element("testsuites", attrs)
     suite = ET.SubElement(root, "testsuite", attrs)

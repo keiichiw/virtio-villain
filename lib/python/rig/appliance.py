@@ -293,14 +293,15 @@ def parse_results(text, selected, token, contract, prefix):
         elif kind == prefix + "-RESULT" and len(fields) == 4 and summary is None:
             name, verdict = fields[2:]
             if name != running or verdict not in (
-                    "PASS", "FAIL", "SKIP", "XFAIL", "XPASS", "INFRA"):
+                    "PASS", "FAIL", "SKIP", "XFAIL", "XPASS", "WONTFIX", "INFRA"):
                 raise RuntimeError(f"Unexpected test result: {fields}")
             verdicts[name] = verdict
             running = None
-        elif kind == prefix + "-SUMMARY" and len(fields) in (6, 8) and summary is None:
+        elif kind == prefix + "-SUMMARY" and len(fields) in (6, 8, 9) and summary is None:
             if running or any(not re.fullmatch(r"[0-9]+", value) for value in fields[2:]):
                 raise RuntimeError("Incomplete test or invalid summary counts")
-            summary = dict(zip(("pass", "fail", "skip", "infra", "xfail", "xpass"),
+            summary = dict(zip(("pass", "fail", "skip", "infra", "xfail", "xpass",
+                                "wontfix"),
                                map(int, fields[2:])))
         elif kind == prefix + "-END" and len(fields) == 3 and summary is not None:
             expected = 2 if summary["infra"] else 1 if (
@@ -313,14 +314,15 @@ def parse_results(text, selected, token, contract, prefix):
             raise RuntimeError(f"Malformed or out-of-order appliance record: {fields}")
     if not ended:
         raise RuntimeError("Appliance did not report a complete END record")
-    for verdict in ("PASS", "FAIL", "SKIP", "XFAIL", "XPASS"):
+    for verdict in ("PASS", "FAIL", "SKIP", "XFAIL", "XPASS", "WONTFIX"):
         if summary.get(verdict.lower(), 0) != list(verdicts.values()).count(verdict):
             raise RuntimeError("Summary disagrees with individual test results")
     if summary["infra"] < list(verdicts.values()).count("INFRA"):
         raise RuntimeError("Summary omits infrastructure failures")
     if not summary["infra"] and set(verdicts) != set(selected):
         raise RuntimeError("Selected tests were not all executed")
-    if not any(summary.get(key, 0) for key in ("pass", "fail", "infra", "xfail", "xpass")):
+    if not any(summary.get(key, 0) for key in (
+            "pass", "fail", "infra", "xfail", "xpass", "wontfix")):
         raise RuntimeError("Entirely unexecuted/unsupported run cannot pass")
     return {"status": status, "summary": summary, "tests": verdicts}
 
@@ -475,6 +477,10 @@ def launch(appliance, args, selected, descriptions=None, *, skip_reasons=None):
             if "skip_reason" in outcome:
                 print(reporting.format_detail(f"{name}: {outcome['skip_reason']}", color),
                       flush=True)
+            if status == "WONTFIX" and not args.console:
+                for line in Path(outcome["console"]).read_text(errors="replace").splitlines():
+                    if line.startswith(f"{appliance.tag}-wontfix "):
+                        print(reporting.format_detail(line, color), flush=True)
             if status in ("FAIL", "XPASS", "INFRA"):
                 for field in ("error", "termination_error", "console_error",
                               "recovery_error", "disarm_error"):

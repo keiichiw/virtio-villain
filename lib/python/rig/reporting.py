@@ -13,6 +13,7 @@ STYLES = {
     "SKIP": ("\033[36m", "S", "skipped"),
     "XFAIL": ("\033[34m", "XF", "xfail"),
     "XPASS": ("\033[31m", "XP", "xpass"),
+    "WONTFIX": ("\033[34m", "WF", "wontfix"),
     "INFRA": ("\033[31m", "I", "infra"),
     "RETRIED": ("\033[93m", "RT", "retried"),
 }
@@ -46,9 +47,11 @@ def format_test_list(tests, cols=80):
 
 def format_test_line(name, status, info, longest_desc, cols=80, color=False):
     tag = f"[{status}]".ljust(8)
+    excess = len(tag) - 8
     if color:
         tag = f"{STYLES.get(status, ('', '', ''))[0]}{tag}{RESET}"
-    width = desc_column_width(cols, longest_desc, 35)
+    # A longer tag takes its extra columns from the description.
+    width = desc_column_width(cols, longest_desc, 35) - excess
     description, version, section = info
     if len(description) > width:
         description = description[:width - 1] + "~"
