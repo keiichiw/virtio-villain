@@ -51,7 +51,18 @@ int machine_phys_read(uint64_t address, void *buffer, size_t size,
                  address, size, strerror(saved));
         return -1;
     }
-    memcpy(buffer, (const uint8_t *)mapping + offset, size);
+    /* ARM64 maps reserved memory as device memory, which faults on unaligned accesses. */
+    const volatile uint8_t *source = (const uint8_t *)mapping + offset;
+    uint8_t *target = buffer;
+    for (size_t i = 0, step; i < size; i += step) {
+        step = (offset + i) % 8 || size - i < 8 ? 1 : 8;
+        if (step == 8) {
+            uint64_t value = *(const volatile uint64_t *)(const volatile void *)(source + i);
+            memcpy(target + i, &value, sizeof(value));
+        } else {
+            target[i] = source[i];
+        }
+    }
     munmap(mapping, size + offset);
     return 0;
 }
