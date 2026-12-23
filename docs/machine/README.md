@@ -26,6 +26,8 @@ Use `--kernel` to select another kernel image for the host architecture, either 
 - The ACPICA debugger in debugfs with `CONFIG_ACPI_DEBUGGER_USER=y` and `CONFIG_ACPI_DEBUG=y`. Tests evaluate ACPI methods with chosen arguments through it.
 - ACPI and native PCI hotplug, ACPI CPU hotplug, NUMA and the ACPI power button as an evdev input device for the tests with host actions.
 - x86_64 kernels need `CONFIG_X86_PM_TIMER=y`. Without it an OpenVMM guest calibrates its clock against the PIT and may keep wrong time on a busy host.
+- Memory hotplug and hot remove with `CONFIG_ACPI_HOTPLUG_MEMORY=y`.
+- VFIO with `CONFIG_VFIO_NOIOMMU=y`. Tests receive the interrupts of a function through it.
 - `CONFIG_VIRT_DRIVERS=y` and `CONFIG_VMGENID=y` for the VM Generation ID notification.
 - ARM64 kernels need PL011 console support. x86_64 kernels use the 8250 console.
 - No virtio or NVMe drivers, so the test functions stay unbound.
