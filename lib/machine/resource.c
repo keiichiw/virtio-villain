@@ -5,6 +5,7 @@
 #include "machine/resource.h"
 
 #define TAG_IO 0x47
+#define TAG_FIXED_IO 0x4b
 #define TAG_END 0x79
 #define TAG_MEMORY32 0x85
 #define TAG_FIXED_MEMORY32 0x86
@@ -61,6 +62,7 @@ int machine_resources_parse(const uint8_t *template, size_t size,
         const uint8_t *data = template + at;
         size_t needed = name == TAG_QWORD ? 46 : name == TAG_DWORD ? 26 : name == TAG_WORD ? 16 :
                         name == TAG_EXTENDED ? 56 : name == (TAG_IO & 0x78) ? 8 :
+                        name == (TAG_FIXED_IO & 0x78) ? 4 :
                         name == TAG_MEMORY32 ? 20 : name == TAG_FIXED_MEMORY32 ? 12 : 0;
         if (needed > header + length) {
             snprintf(error, error_size, "resource descriptor 0x%02x at offset %zu holds %zu"
@@ -80,6 +82,10 @@ int machine_resources_parse(const uint8_t *template, size_t size,
             resource.minimum = field(data, 2, 2);
             resource.maximum = field(data, 4, 2);
             resource.length = data[7];
+        } else if (name == (TAG_FIXED_IO & 0x78)) {
+            resource.kind = RESOURCE_IO_PORT;
+            resource.minimum = resource.maximum = field(data, 1, 2);
+            resource.length = data[3];
         } else if (name == TAG_MEMORY32) {
             resource.kind = RESOURCE_MEMORY32;
             resource.minimum = field(data, 4, 4);

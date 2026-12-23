@@ -10,6 +10,7 @@
 #include "machine/acpidbg.h"
 #include "machine/aml.h"
 #include "machine/pci.h"
+#include "machine/device.h"
 #include "machine/resource.h"
 
 static void write_file(const char *path, const char *text)
@@ -147,6 +148,21 @@ static void resource_templates(void)
                                    sizeof(error)) < 0);
 }
 
+static void fixed_ports_and_ids(void)
+{
+    static const uint8_t template[] = {0x4b, 0xf8, 0x03, 0x08, 0x79, 0x00};
+    char error[256], text[8];
+    struct machine_resource resource;
+    assert(machine_resources_parse(template, sizeof(template), &resource, 1, error,
+                                   sizeof(error)) == 1);
+    assert(resource.kind == RESOURCE_IO_PORT && resource.minimum == 0x3f8 &&
+           resource.length == 8);
+    machine_eisa_id(0x030ad041, text);
+    assert(!strcmp(text, "PNP0A03"));
+    machine_eisa_id(0x800cd041, text);
+    assert(!strcmp(text, "PNP0C80"));
+}
+
 static void debugger_arguments(void)
 {
     uint8_t uuid[16];
@@ -171,6 +187,7 @@ int main(void)
     ecam_addresses();
     aml_definitions();
     resource_templates();
+    fixed_ports_and_ids();
     debugger_arguments();
     const uint8_t table[] = {1, 2, 3, 0xfa};
     assert(machine_acpi_sum(table, sizeof(table)) == 0);
