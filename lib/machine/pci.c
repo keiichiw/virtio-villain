@@ -459,6 +459,34 @@ int machine_msix_table(int fd, unsigned *bar, uint64_t *offset, char *error, siz
     return position < 0 ? -1 : 0;
 }
 
+int machine_bar_resource(const struct machine_function *function, unsigned index,
+                         uint64_t *start, uint64_t *size, char *error, size_t error_size)
+{
+    char path[sizeof(function->path) + 16], line[160];
+    snprintf(path, sizeof(path), "%s/resource", function->path);
+    FILE *stream = fopen(path, "re");
+    if (!stream) {
+        snprintf(error, error_size, "cannot open %s: %s", path, strerror(errno));
+        return -1;
+    }
+    int status = -1;
+    for (unsigned i = 0; fgets(line, sizeof(line), stream); ++i) {
+        if (i != index)
+            continue;
+        unsigned long long first, last, flags;
+        if (sscanf(line, "%llx %llx %llx", &first, &last, &flags) == 3) {
+            *start = first;
+            *size = first || last ? last - first + 1 : 0;
+            status = 0;
+        }
+        break;
+    }
+    fclose(stream);
+    if (status < 0)
+        snprintf(error, error_size, "%s has no line for BAR %u", path, index);
+    return status;
+}
+
 int machine_phys_read32(uint64_t address, uint32_t *value, char *error, size_t error_size)
 {
     struct rig_phys_mapping mapping;

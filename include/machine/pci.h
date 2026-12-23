@@ -129,6 +129,13 @@ int machine_command_update(int fd, uint16_t clear, uint16_t set, uint16_t *previ
 
 /* BAR and offset of the MSI-X table. Return 1 when present, 0 when absent and -1 on error. */
 int machine_msix_table(int fd, unsigned *bar, uint64_t *offset, char *error, size_t error_size);
+/*
+ * The range of BAR index from the sysfs resource file of function, which
+ * also lists BARs that Linux could not assign. size is 0 when the BAR is
+ * not implemented or is the upper half of a 64 bit BAR.
+ */
+int machine_bar_resource(const struct machine_function *function, unsigned index,
+                         uint64_t *start, uint64_t *size, char *error, size_t error_size);
 int machine_phys_read32(uint64_t address, uint32_t *value, char *error, size_t error_size);
 int machine_phys_write32(uint64_t address, uint32_t value, char *error, size_t error_size);
 /*
