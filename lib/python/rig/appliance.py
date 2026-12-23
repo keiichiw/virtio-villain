@@ -234,9 +234,46 @@ def _catalog_info(tests):
             for name, info in tests.items()}
 
 
-def parse_results(text, selected, token, contract, prefix):
-    records = [line.strip().split() for line in text.splitlines()
+def _records(text, token, contract, prefix):
+    """Split the records of text and join the boots of a test that restarts the guest.
+
+    Return the records without restart and power off announcements of the running
+    test, and whether the last record announced a power off.
+    """
+    pending = [line.strip().split() for line in text.splitlines()
                if line.startswith(prefix + "-")]
+    begin = [prefix + "-BEGIN", token, contract]
+    records = []
+    powered_off = False
+    while pending:
+        fields = pending.pop(0)
+        run = records[-1] if records else []
+        powered_off = False
+        if (len(fields) == 3 and run == [prefix + "-RUN", *fields[1:]]
+                and fields[0] in (prefix + "-RESTART", prefix + "-POWEROFF")):
+            powered_off = fields[0] == prefix + "-POWEROFF"
+            if not powered_off and pending[:1] == [begin]:
+                pending.pop(0)
+                if pending[:1] == [run]:
+                    pending.pop(0)
+            continue
+        records.append(fields)
+    return records, powered_off
+
+
+def complete_poweroff(text, selected, token, contract, prefix):
+    """Return the results of a guest that powered off as its test announced, or None."""
+    records, powered_off = _records(text, token, contract, prefix)
+    if not powered_off:
+        return None
+    name = records[-1][2]
+    return parse_results(f"{text}\n{prefix}-RESULT {token} {name} PASS\n"
+                         f"{prefix}-SUMMARY {token} 1 0 0 0\n{prefix}-END {token} 0\n",
+                         selected, token, contract, prefix)
+
+
+def parse_results(text, selected, token, contract, prefix):
+    records, _ = _records(text, token, contract, prefix)
     if not records or records[0] != [prefix + "-BEGIN", token, contract]:
         raise RuntimeError("Missing/incorrect BEGIN contract or run ID")
     verdicts = {}
@@ -294,8 +331,7 @@ def started_test(text, token, contract, prefix):
     The transcript must begin with the expected contract and run ID and end
     before its summary. Any other record makes the transcript ambiguous.
     """
-    records = [line.strip().split() for line in text.splitlines()
-               if line.startswith(prefix + "-")]
+    records, _ = _records(text, token, contract, prefix)
     if not records or records[0] != [prefix + "-BEGIN", token, contract]:
         return None
     name = None
@@ -369,7 +405,11 @@ def wait_for_appliance(proc, appliance, args, selected, run_id, log_path, outcom
             return returncode
         if returncode is not None:
             if returncode == 0:
-                raise RuntimeError("Launcher exited without the host shutdown marker")
+                results = complete_poweroff(text, selected, run_id, appliance.contract,
+                                            appliance.protocol_prefix)
+                if results is None:
+                    raise RuntimeError("Launcher exited without the host shutdown marker")
+                outcome["guest_poweroff"] = True
             return returncode
 
 
@@ -534,8 +574,9 @@ def launch(appliance, args, selected, descriptions=None, *, skip_reasons=None):
                     raise RuntimeError(f"Launcher exited {returncode}; inspect {log_path}")
                 if log_path.stat().st_size > 16 * 1024 * 1024:
                     raise RuntimeError("Console exceeds 16 MiB parsing limit; full log retained")
-                outcome.update(parse_results(log_path.read_text(errors="replace"), [test],
-                                             run_id, appliance.contract, appliance.protocol_prefix))
+                parse = complete_poweroff if outcome.get("guest_poweroff") else parse_results
+                outcome.update(parse(log_path.read_text(errors="replace"), [test], run_id,
+                                     appliance.contract, appliance.protocol_prefix))
                 # The guest counts no assertions as one infrastructure result.
                 if (appliance.allow_guest_skips and outcome["tests"] == {test: "SKIP"}
                         and outcome["summary"]["infra"] == 1):

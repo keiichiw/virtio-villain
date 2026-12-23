@@ -25,6 +25,14 @@ struct rig_appliance {
 void rig_list_tests(const struct rig_appliance *suite);
 int rig_run_tests(const struct rig_appliance *suite, const char *selection,
                  const char *run_id, int infrastructure_ready);
+/*
+ * Announce that the running test restarts the guest or powers it off. The host
+ * accepts a second boot of the same test after the first, and a launcher that
+ * exits with status 0 after the second passes the test. Without that effect
+ * the test continues and returns its verdict as usual.
+ */
+void rig_appliance_restart(void);
+void rig_appliance_poweroff(void);
 int rig_appliance_main(int argc, char **argv, const struct rig_appliance *suite);
 
 #endif

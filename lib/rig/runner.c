@@ -2,12 +2,38 @@
 #define _GNU_SOURCE
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "rig/appliance.h"
 
 static int compare_tests(const void *a, const void *b)
 {
     const struct rig_test_entry *const *left = a, *const *right = b;
     return strcmp((*left)->name, (*right)->name);
+}
+
+/* The running test, for records that a test emits itself */
+static struct {
+    const char *prefix, *run_id, *name;
+} running;
+
+static void announce(const char *kind)
+{
+    if (!running.name)
+        return;
+    printf("%s-%s %s %s\n", running.prefix, kind, running.run_id, running.name);
+    fflush(stdout);
+    /* A VMM may drop console output that is on its way when the guest ends. */
+    usleep(200000);
+}
+
+void rig_appliance_restart(void)
+{
+    announce("RESTART");
+}
+
+void rig_appliance_poweroff(void)
+{
+    announce("POWEROFF");
 }
 
 void rig_list_tests(const struct rig_appliance *suite)
@@ -105,7 +131,11 @@ int rig_run_tests(const struct rig_appliance *suite, const char *selection,
             tests[i]->spec_section && *tests[i]->spec_section)
             printf("%s-spec %s %s %s\n", tag, tests[i]->name,
                    tests[i]->spec_version, tests[i]->spec_section);
+        running.prefix = prefix;
+        running.run_id = run_id;
+        running.name = tests[i]->name;
         test_result_t result = tests[i]->fn(context);
+        running.name = NULL;
         if (tests[i]->expected_failure) {
             if (result == TEST_FAIL)
                 result = TEST_XFAIL;

@@ -116,6 +116,21 @@ class ResultTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             parse(valid, ("EX001", "EX002"))
 
+    def test_a_test_may_restart_the_guest(self):
+        begin = "EX-BEGIN token example-v1\nEX-RUN token EX001\n"
+        restart = "EX-RESTART token EX001\n"
+        rest = output().removeprefix(begin)
+        self.assertEqual(parse(begin + restart + begin + rest)["status"], 0)
+        self.assertEqual(parse(begin + restart + begin + restart + begin + rest)["status"], 0)
+        # Without a restart the test reports its verdict in the same boot.
+        self.assertEqual(parse(begin + restart + rest)["status"], 0)
+        for text in (begin + begin + rest, restart + begin + rest,
+                     begin + "EX-RESTART token EX002\n" + begin + rest,
+                     begin + restart + begin.replace("EX001", "EX002") + rest,
+                     output() + restart + output()):
+            with self.subTest(text=text), self.assertRaises(RuntimeError):
+                parse(text)
+
     def test_custom_protocol_prefix(self):
         result = appliance.parse_results(output().replace("EX-", "DEMO-"),
                                          ["EX001"], "token", "example-v1", "DEMO")
@@ -940,6 +955,45 @@ class HostShutdownTests(unittest.TestCase):
                     self.assertTrue(run["timed_out"])
                 elif mode == "panic":
                     self.assertIn("kernel panic", run["error"])
+
+
+class PoweroffTests(unittest.TestCase):
+    def run_guest(self, transcript, ending):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            image = root / "image"
+            image.write_bytes(b"image")
+            script = ("import signal, sys\n"
+                      f"print({transcript!r}.replace('token', sys.argv[1]), end='', flush=True)\n"
+                      f"{ending}\n")
+
+            class ExampleSuite(appliance.Appliance):
+                def build_command(self, args, selected, token):
+                    return [sys.executable, "-u", "-c", script, token]
+
+            suite = ExampleSuite("example", "example-v1", root / "init", image,
+                                 host_shutdown=True, fail_interrupted_test=True, **IDENTITY)
+            args = appliance.parse_args(suite, ["--kernel", str(image), "--timeout", "1",
+                                                "--output", str(root / "results")])
+            with contextlib.redirect_stdout(io.StringIO()):
+                appliance.launch(suite, args, ["EX001"])
+            return json.loads((root / "results/results.json").read_text())["runs"][0]
+
+    def test_an_announced_power_off_passes_only_when_the_launcher_ends_cleanly(self):
+        start = "EX-BEGIN token example-v1\nEX-RUN token EX001\n"
+        announced = start + "EX-POWEROFF token EX001\n"
+        for name, transcript, ending, verdict in (
+                ("power off", announced, "sys.exit(0)", "PASS"),
+                ("power off after a restart", start + "EX-RESTART token EX001\n" + announced,
+                 "sys.exit(0)", "PASS"),
+                ("crash", announced, "sys.exit(3)", "FAIL"),
+                ("no effect", announced, "signal.pause()", "FAIL"),
+                ("reset instead", announced + start, "sys.exit(0)", None),
+                ("exit without an announcement", start, "sys.exit(0)", "FAIL")):
+            with self.subTest(name):
+                run = self.run_guest(transcript, ending)
+                self.assertEqual(run["tests"].get("EX001"), verdict)
+                self.assertEqual(run.get("guest_poweroff", False), verdict == "PASS")
 
 
 class InterruptedTestTests(unittest.TestCase):
