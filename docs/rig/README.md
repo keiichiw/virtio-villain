@@ -284,6 +284,13 @@ contract, ordering, selected IDs, verdicts, counters and final status.
 Missing, stale, duplicate, malformed or incomplete records are
 infrastructure failures.
 
+A test that restarts the guest calls `rig_appliance_restart` first, which emits
+`EX-RESTART RUN_ID EX001`. The host then accepts another `EX-BEGIN` and
+`EX-RUN` of the same test. A test that powers the guest off calls
+`rig_appliance_poweroff`, which emits `EX-POWEROFF RUN_ID EX001`. With
+`host_shutdown=True` it passes when the launcher then exits with zero. Without
+that effect the test continues and reports its verdict as usual.
+
 The launcher must stay attached until the appliance shuts down and relay its
 console to stdout. Rig parses records only from stdout. Diagnostics written
 to stderr are retained in a separate log. The launcher returns zero for a
