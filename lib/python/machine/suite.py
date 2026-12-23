@@ -126,52 +126,77 @@ def sidecar_unavailable(module, path, vmm):
         sibling = Path(vmm.binary).resolve().with_name(tool)
         return str(sibling) if sibling.is_file() else shutil.which(tool)
 
-    reason = sidecar.unavailable(module, path, vmm.name, locate)
-    if reason is None and hasattr(module, "run") and isinstance(vmm, OpenVmm):
-        reason = "the machine launcher has no OpenVMM control channel"
-    return reason
+    return sidecar.unavailable(module, path, vmm.name, locate)
 
 
 def control_channel(command, vmm, directory):
-    """Add the control socket of vmm in directory to command and return both."""
+    """Add the control channel of vmm in directory to command and return its path as well."""
     if isinstance(vmm, CloudHypervisor):
         socket = directory / "api.sock"
         return command + ["--api-socket", f"path={socket}"], socket
+    if isinstance(vmm, OpenVmm):
+        # OpenVMM takes commands on stdin and prints its prompt on stdout, which
+        # would splice into guest records there.
+        serial = directory / "com1"
+        os.mkfifo(serial)
+        command = list(command)
+        command[command.index("--com1") + 1] = f"file={serial}"
+        return command, serial
     socket = directory / "qmp.sock"
     return command + ["-qmp", f"unix:{socket},server=on,wait=off"], socket
 
 
-def supervise(command, module, vmm, test, workspace, socket):
+def supervise(command, module, vmm, test, workspace, channel):
     """Run the VMM beside the host actions of a sidecar and forward its console."""
     actor = sidecar.Actor(TAG)
-    chunks = []
+    chunks, errors = [], []
     lock = threading.Lock()
+    commands = isinstance(vmm, OpenVmm)
+    streams = {"stdin": subprocess.PIPE, "stderr": subprocess.PIPE} if commands else {}
+
+    def forward(source, destination, sink):
+        for chunk in iter(lambda: source.read1(4096), b""):
+            destination.buffer.write(chunk)
+            destination.buffer.flush()
+            with lock:
+                sink.append(chunk)
+
+    def forward_serial():
+        with open(channel, "rb") as source:
+            forward(source, sys.stdout, chunks)
+
     # Rig ends the launcher with SIGTERM once the guest finished.
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(0))
     try:
-        with process.spawn(command, start_new_session=False,
-                           stdout=subprocess.PIPE) as (proc, _):
-            def forward():
-                for chunk in iter(lambda: proc.stdout.read1(4096), b""):
-                    sys.stdout.buffer.write(chunk)
-                    sys.stdout.buffer.flush()
-                    with lock:
-                        chunks.append(chunk)
-
-            reader = threading.Thread(target=forward, name="console", daemon=True)
-            reader.start()
+        with process.spawn(command, start_new_session=False, stdout=subprocess.PIPE,
+                           **streams) as (proc, _):
+            if commands:
+                targets = [(forward_serial, ()), (forward, (proc.stderr, sys.stderr, errors)),
+                           (forward, (proc.stdout, sys.stderr, []))]
+            else:
+                targets = [(forward, (proc.stdout, sys.stdout, chunks))]
+            readers = [threading.Thread(target=target, args=arguments, daemon=True)
+                       for target, arguments in targets]
+            for reader in readers:
+                reader.start()
+            if commands:
+                repl = control.OpenVmmConsole(proc, proc.stdin.fileno(), chunks, errors,
+                                              readers[1].is_alive, command_mode=True)
 
             def request(command, arguments, timeout):
-                return control.request(str(socket), vmm, command, arguments,
-                                       timeout=10.0 if timeout is None else timeout)
+                timeout = 10.0 if timeout is None else timeout
+                if commands:
+                    return repl.command(command, arguments or (), timeout=timeout)
+                return control.request(str(channel), vmm, command, arguments, timeout=timeout)
 
             context = sidecar.Context(
                 test_id=test, backend=vmm, vmm_pid=proc.pid, tmpdir=str(workspace),
-                api_sock=str(socket), disk=None, log=actor.log, output_buf=chunks,
+                api_sock=str(channel), disk=None, log=actor.log, output_buf=chunks,
                 output_lock=lock, stop_event=actor.stop, control=request)
             actor.start(module, context, test)
             code = proc.wait()
-            reader.join(timeout=5)
+            for reader in readers:
+                reader.join(timeout=5)
             return code
     finally:
         _, extra = actor.finish("PASS", 5)
@@ -187,9 +212,9 @@ def host_actions(command, module, vmm, test):
     try:
         if hasattr(module, "launch"):
             command = module.launch(list(command), vmm.name, scratch)
-        command, socket = control_channel(command, vmm, scratch)
+        command, channel = control_channel(command, vmm, scratch)
         print("Machine launch: " + shlex.join(command), flush=True)
-        return supervise(command, module, vmm, test, scratch, socket)
+        return supervise(command, module, vmm, test, scratch, channel)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 

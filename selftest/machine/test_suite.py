@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Verify machine launch topologies, catalog rules and guest helpers."""
 
+import io
 from pathlib import Path
 import re
 import shutil
@@ -12,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from rig.appliance import source_catalog
-from machine import suite
+from machine import host, suite
 from machine.suite import ROOT, launch_command
 
 TESTS = sorted((ROOT / "tests/machine").glob("*/*.c"))
@@ -208,6 +209,45 @@ class SidecarTests(unittest.TestCase):
         self.assertLess(len(str(socket)), 108)
         self.assertFalse(socket.parent.exists())
         self.assertNotIn("machine.host=unavailable", self.cmdline(command))
+
+    def test_openvmm_host_actions_use_stdin_and_keep_the_console_apart(self):
+        source = "def run(ctx):\n    pass\n"
+        with tempfile.TemporaryDirectory() as work:
+            command, supervised = self.execute("/vmm/openvmm", work, source)
+        self.assertTrue(supervised)
+        self.assertTrue(command[command.index("--com1") + 1].startswith("file="))
+        self.assertNotIn("machine.host=unavailable", self.cmdline(command))
+
+    def test_openvmm_commands_and_guest_console_reach_the_sidecar(self):
+        vmm = ("import sys\n"
+               "serial = open(sys.argv[1], 'w')\n"
+               "print('openvmm> ', end='', flush=True)\n"
+               "print('machine-host boot', file=serial, flush=True)\n"
+               "assert sys.stdin.readline() == 'shutdown --acpi\\n'\n"
+               "print('ACPI power-button event injected', file=sys.stderr, flush=True)\n"
+               "print('machine-note pressed', file=serial, flush=True)\n")
+        pressed = []
+
+        def run(ctx):
+            self.assertTrue(ctx.wait_text("machine-host boot", timeout=10))
+            host.press_power_button(ctx)
+            pressed.append(ctx.wait_text("machine-note pressed", timeout=10))
+
+        with tempfile.TemporaryDirectory() as work, \
+             patch.object(suite.signal, "signal"), \
+             patch("sys.stdout", io.TextIOWrapper(io.BytesIO())) as output, \
+             patch("sys.stderr", io.TextIOWrapper(io.BytesIO())) as errors:
+            serial = Path(work) / "com1"
+            suite.os.mkfifo(serial)
+            code = suite.supervise([sys.executable, "-c", vmm, str(serial)],
+                                   SimpleNamespace(run=run), suite.OpenVmm("openvmm"),
+                                   "PCIE0099", Path(work), serial)
+            self.assertEqual(code, 0)
+            self.assertEqual(pressed, [True])
+            self.assertEqual(output.buffer.getvalue(),
+                             b"machine-host boot\nmachine-note pressed\n")
+            errors.flush()
+            self.assertIn(b"openvmm> ", errors.buffer.getvalue())
 
 
 class CatalogTests(unittest.TestCase):
