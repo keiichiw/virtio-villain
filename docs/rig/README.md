@@ -213,6 +213,11 @@ RIG_REGISTER_TEST(example_registry, EX001, example, "example resource operation"
 `RIG_REGISTER_TEST_SPEC_XFAIL` marks a known expected failure. An assertion
 failure then becomes `XFAIL`. A pass becomes `XPASS` and fails the run.
 
+A test returns `TWONTFIX("reason")` when it finds a deviation that will not be
+fixed. The result is `WONTFIX` and does not fail the run. Limit it to the
+accepted deviation and keep returning `TFAIL` for every other violation. A
+cleanup failure still fails the test.
+
 Every name the guest and host exchange comes from the suite. Rig defines
 none. The suite chooses a lowercase tag, for example `ex`, and an uppercase
 record prefix, for example `EX`, and passes both to Rig on the guest side and
@@ -279,7 +284,8 @@ EX-END RUN_ID 0
 ```
 
 Summary counters are pass, fail, skip and infrastructure. Runs with `XFAIL`
-or `XPASS` append xfail and xpass counters. The host checks the run ID,
+or `XPASS` append xfail and xpass counters. Runs with `WONTFIX` append xfail,
+xpass and wontfix counters. The host checks the run ID,
 contract, ordering, selected IDs, verdicts, counters and final status.
 Missing, stale, duplicate, malformed or incomplete records are
 infrastructure failures.

@@ -71,6 +71,8 @@ BAR tests use driverless functions with an MSI-X table in a memory BAR. The gues
 
 PV0002 needs a Cloud Hypervisor build with the `pvmemcontrol` feature and reports SKIP otherwise.
 
+PCIE0064 reports [`WONTFIX`](../test-results.md) for a PCI segment that decodes bus 0 only and has a 1 MiB aligned ECAM base, as on Cloud Hypervisor.
+
 A test fails when the VMM exits, the guest kernel panics or the deadline expires before the test reports its [verdict](../test-results.md). Reports and console logs are kept under `target/machine/appliance/results/TIMESTAMP-ID/` unless `--output` selects another new directory.
 
 ## Host checks

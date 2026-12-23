@@ -308,6 +308,7 @@ Output is colored when writing to a terminal:
 - $\textcolor{magenta}{\textsf{REJECT}}$ magenta
 - $\textcolor{orange}{\textsf{WEDGED}}$ yellow
 - $\textcolor{cyan}{\textsf{SKIP}}$ cyan
+- $\textcolor{blue}{\textsf{WONTFIX}}$ blue
 
 A progress line at the bottom shows current test and running totals.
 Pipe to a file or through `| cat` to suppress colors.
@@ -360,7 +361,7 @@ With `--format json` or `--format junit` the human table moves to
 stderr and the report goes to stdout, so `2>/dev/null` leaves only the
 report. With `--output FILE` the report is written to the file and the
 human table stays on stdout. The JUnit mapping is: FAIL, WEDGED and
-XPASS become `<failure>`, SKIP and XFAIL become `<skipped>`, PASS and
+XPASS become `<failure>`, SKIP, XFAIL and WONTFIX become `<skipped>`, PASS and
 REJECT are plain test cases. The exit code is unchanged: nonzero when
 any test fails, wedges, or xpasses.
 
