@@ -31,3 +31,30 @@ def signal_restarts(ctx, limit=4):
             return
         if boot > 1:
             press_power_button(ctx)
+
+
+def one_of_two_cpus(command, backend):
+    """Boot one CPU and leave room for a second one."""
+    if backend == "ch":
+        command[command.index("--cpus") + 1] = "boot=1,max=2"
+    else:
+        command[command.index("-smp") + 1] = "1,maxcpus=2"
+    return command
+
+
+def add_cpu(ctx):
+    if ctx.backend.name == "ch":
+        ch_command(ctx, "resize", ["--cpus", "2"])
+    else:
+        cpus = qmp(ctx, "query-hotpluggable-cpus")["return"]
+        free = next(cpu for cpu in cpus if "qom-path" not in cpu)
+        qmp(ctx, "device_add", {"driver": free["type"], "id": "hotcpu", **free["props"]})
+    ctx.log("CPU added")
+
+
+def remove_cpu(ctx):
+    if ctx.backend.name == "ch":
+        ch_command(ctx, "resize", ["--cpus", "1"])
+    else:
+        qmp(ctx, "device_del", {"id": "hotcpu"})
+    ctx.log("CPU removal requested")
