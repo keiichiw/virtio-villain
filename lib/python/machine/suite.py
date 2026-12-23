@@ -67,8 +67,9 @@ def build(root):
                  "lib/machine/aml.c", "lib/machine/bridge.c", "lib/machine/device.c",
                  "lib/machine/fwcfg.c", "lib/machine/host.c", "lib/machine/ioapic.c",
                  "lib/machine/legacy.c", "lib/machine/pci.c", "lib/machine/port.c",
-                 "lib/machine/resource.c", "lib/machine/smbios.c", "lib/machine/uart.c",
-                 "lib/rig/irq.c", "lib/rig/pci.c", "lib/rig/platform.c"]
+                 "lib/machine/resource.c", "lib/machine/smbios.c", "lib/machine/sriov.c",
+                 "lib/machine/uart.c", "lib/rig/irq.c", "lib/rig/pci.c",
+                 "lib/rig/platform.c"]
         return [*(root / name for name in names), *tests(root)]
 
     return BuildSpec(root=root, sources=sources, target_subdir=Path("machine"), cc="gcc",
