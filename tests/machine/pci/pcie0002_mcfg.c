@@ -5,9 +5,8 @@
  * PCI Firmware 3.3 section 4.1.2 sets the MCFG revision to 1, requires an
  * allocation for every PCI segment group, bus ranges that do not overlap
  * within a segment and a range that is reserved rather than usable memory.
- * Section 4.1.4 makes the base the address of bus 0. PCIe Base 6.4 section
- * 7.2.2 aligns that base to 2^(n+20) bytes when the host bridge maps n bus
- * bits, so n covers the end bus.
+ * Section 4.1.4 makes the base the address of bus 0. PCIE0064 checks the
+ * alignment of that base.
  */
 #include <inttypes.h>
 #include <stdlib.h>
@@ -62,13 +61,6 @@ static test_result_t mcfg(void *context)
                            i, allocation->start_bus, allocation->end_bus);
             continue;
         }
-        unsigned bits = 1;
-        while (bits < 8 && allocation->end_bus > (1u << bits) - 1)
-            ++bits;
-        if (allocation->base % (UINT64_C(1) << (bits + 20)))
-            MACHINE_REPORT(failures,
-                           "allocation %zu: base 0x%" PRIx64 " is not aligned to 2^%u for end bus %u",
-                           i, allocation->base, bits + 20, allocation->end_bus);
         int ram = machine_iomem_ram_overlap("/proc/iomem", range_start(allocation),
                                             range_end(allocation), error, sizeof(error));
         if (ram < 0)
@@ -114,5 +106,5 @@ static test_result_t mcfg(void *context)
     return failures ? TEST_FAIL : TEST_PASS;
 }
 
-REGISTER_MACHINE_TEST(PCIE0002, mcfg, "MCFG allocations are aligned, disjoint and cover every bus",
+REGISTER_MACHINE_TEST(PCIE0002, mcfg, "MCFG allocations are disjoint and cover every bus",
                       MACHINE_PCI_FW_3_3, "4.1.2");
