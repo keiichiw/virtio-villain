@@ -8,6 +8,9 @@
 #include <unistd.h>
 #include "machine/host.h"
 
+/* The host answers a later boot at once, so the first boot waits this long. */
+#define RESTART_SIGNAL_MS 4000
+
 #ifndef RIG_TAG
 #error "RIG_TAG must name the suite"
 #endif
@@ -43,6 +46,16 @@ void machine_host_request(const char *action)
 {
     printf(RIG_TAG "-host %s\n", action);
     fflush(stdout);
+}
+
+int machine_host_restarted(void)
+{
+    int buttons[16];
+    size_t count = machine_power_buttons(buttons, 16);
+    if (!count)
+        return -1;
+    machine_host_request("boot");
+    return machine_power_button_wait(buttons, count, RESTART_SIGNAL_MS);
 }
 
 int machine_wait(int (*done)(void *context), void *context, unsigned timeout_ms)

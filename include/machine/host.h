@@ -16,6 +16,13 @@ int machine_host_available(void);
 int machine_parameter(const char *name, char *value, size_t size);
 /* Ask the sidecar for action, which it finds as the console line "machine-host <action>". */
 void machine_host_request(const char *action);
+/*
+ * Return 1 in every boot after the first, 0 in the first boot and -1 when no
+ * power button receives the host signal. The sidecar presses the button for
+ * each boot after the first, because no VM state survives a restart on every
+ * VMM.
+ */
+int machine_host_restarted(void);
 /* Wait up to timeout_ms for done(context) to return nonzero. Return its last result. */
 int machine_wait(int (*done)(void *context), void *context, unsigned timeout_ms);
 /* Open the input devices that Linux names "Power Button". Return how many opened. */

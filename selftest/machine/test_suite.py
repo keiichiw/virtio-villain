@@ -249,6 +249,17 @@ class SidecarTests(unittest.TestCase):
             errors.flush()
             self.assertIn(b"openvmm> ", errors.buffer.getvalue())
 
+    def test_a_restarting_vm_ends_only_with_a_power_off(self):
+        for binary in ("/usr/bin/qemu-system-x86_64", "/vmm/openvmm"):
+            with patch.object(suite.platform, "machine", return_value="x86_64"):
+                command = launch_command(binary, Path("/guest/bzImage"), Path("/guest/initramfs"),
+                                         Path("/work"), "token", ["PCIE0099"])
+            command = host.restarting_launch(command, suite.backend(binary).name)
+            self.assertNotIn("-no-reboot", command)
+            if "--guest-reset-action" in command:
+                self.assertEqual(command[command.index("--guest-reset-action") + 1], "reset")
+                self.assertEqual(command[command.index("--guest-shutdown-action") + 1], "exit")
+
 
 class CatalogTests(unittest.TestCase):
     def test_ids_follow_their_category_and_file_names(self):
