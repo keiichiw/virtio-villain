@@ -111,6 +111,11 @@ class ContextTests(unittest.TestCase):
         self.assertTrue(ctx.wait_text("hell", timeout=1))
         self.assertFalse(ctx.wait_text("bye", timeout=0.1))
 
+    def test_unit_wait_text_counts_occurrences(self):
+        ctx = self.context(output_buf=[b"boot\n", b"boot\n"])
+        self.assertTrue(ctx.wait_text("boot", timeout=1, count=2))
+        self.assertFalse(ctx.wait_text("boot", timeout=0.1, count=3))
+
     def test_unit_wait_text_matches_marker_split_by_kernel_log(self):
         output = [b"vv-net-rx-restor[    3.195529] random: "
                   b"crng reseeded due to virtual machine fork\r\n"

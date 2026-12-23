@@ -70,8 +70,8 @@ class Context:
             return False
         return True
 
-    def wait_text(self, pattern, timeout=10.0):
-        """Wait until the VMM stdout contains pattern. False on timeout or stop."""
+    def wait_text(self, pattern, timeout=10.0, count=1):
+        """Wait until the VMM stdout contains pattern count times. False on timeout or stop."""
         needle = pattern.encode() if isinstance(pattern, str) else pattern
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -79,10 +79,10 @@ class Context:
             stopped = self.stop.is_set()
             with self._lock:
                 joined = b"".join(self._buf)
-            if needle in joined:
+            if joined.count(needle) >= count:
                 return True
             cleaned = outcome.clean_output(joined.decode(errors="replace")).encode()
-            if needle in cleaned:
+            if cleaned.count(needle) >= count:
                 return True
             if stopped:
                 return False
