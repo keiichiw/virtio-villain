@@ -154,6 +154,13 @@ int machine_cfg_write(int fd, unsigned offset, size_t size, uint32_t value,
 int machine_cfg_try(int fd, unsigned offset, size_t size, uint32_t mask, uint32_t value,
                     uint32_t *readback, char *error, size_t error_size);
 
+/*
+ * Find extended capability id behind offset after, or the first one when after
+ * is 0. Return 1 and its offset, 0 when absent and -1 on error.
+ */
+int machine_extended_capability(int fd, uint16_t id, unsigned after, unsigned *offset,
+                                char *error, size_t error_size);
+
 /* Any function with its config file open. express is 0 without a PCI Express Capability. */
 struct machine_express {
     struct machine_function function;

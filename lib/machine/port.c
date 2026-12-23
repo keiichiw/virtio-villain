@@ -44,6 +44,29 @@ int machine_cfg_try(int fd, unsigned offset, size_t size, uint32_t mask, uint32_
     return status;
 }
 
+int machine_extended_capability(int fd, uint16_t id, unsigned after, unsigned *offset,
+                                char *error, size_t error_size)
+{
+    unsigned at = PCI_EXT_CAP_OFFSET;
+    int passed = !after;
+    /* A list has at most one header per 8 bytes, so a loop ends. */
+    for (unsigned steps = 0; at >= PCI_EXT_CAP_OFFSET && steps < PCI_ECAM_FUNCTION_SIZE / 8;
+         ++steps) {
+        uint32_t header;
+        if (machine_cfg_read(fd, at, 4, &header, error, error_size) < 0)
+            return -1;
+        if (!header || header == UINT32_MAX)
+            return 0;
+        if (passed && (header & 0xffff) == id) {
+            *offset = at;
+            return 1;
+        }
+        passed |= at == after;
+        at = (header >> 20) & ~3u;
+    }
+    return 0;
+}
+
 void machine_express_release(struct machine_express *functions, size_t count)
 {
     for (size_t i = 0; i < count; ++i)
