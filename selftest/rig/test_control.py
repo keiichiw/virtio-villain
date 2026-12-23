@@ -169,6 +169,26 @@ class OpenVmmConsoleTests(unittest.TestCase):
         with self.assertRaisesRegex(control.Unsupported, "reset not supported"):
             console.command("pulse-save-restore", timeout=10)
 
+    def test_command_mode_sends_the_console_name_of_a_command_at_once(self):
+        source = ("import sys\n"
+                  "print('INFO ACPI power-button event injected' if sys.stdin.readline() == "
+                  "'shutdown --acpi\\n' else 'ERROR unexpected', file=sys.stderr, flush=True)\n")
+        proc = subprocess.Popen([sys.executable, "-c", source], stdin=subprocess.PIPE,
+                                stderr=subprocess.PIPE)
+        errors = []
+        reader = threading.Thread(target=console.drain_stream, args=(proc.stderr, errors, False),
+                                  daemon=True)
+        reader.start()
+        try:
+            repl = control.OpenVmmConsole(proc, proc.stdin.fileno(), [], errors,
+                                          reader.is_alive, command_mode=True)
+            self.assertEqual(repl.command("power-button", timeout=10).returncode, 0)
+        finally:
+            proc.stdin.close()
+            proc.wait(timeout=10)
+            reader.join(timeout=5)
+            proc.stderr.close()
+
     def test_unknown_command_is_rejected_before_writing(self):
         with self.assertRaisesRegex(ValueError, "unsupported OpenVMM command"):
             control.OpenVmmConsole(None, -1, [], [], lambda: True).command(

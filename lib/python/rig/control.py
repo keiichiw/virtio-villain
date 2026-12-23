@@ -101,25 +101,30 @@ class OpenVmmConsole:
     The caller owns the process and drains its streams into
     stdout_chunks and stderr_chunks. stderr_open returns whether the
     stderr drain is still running. The first command switches the
-    console into command mode with Ctrl+Q.
+    console into command mode with Ctrl+Q, unless command_mode tells that
+    OpenVMM reads commands from the start. It does so when stdin is a pipe
+    and no serial port uses the console.
     """
 
+    COMMANDS = {"power-button": "shutdown --acpi"}
     ACKNOWLEDGEMENTS = {
         "pause": b"pause complete",
         "resume": b"resumed complete",
         "pulse-save-restore": b"pulse save/restore complete",
+        "power-button": b"ACPI power-button event injected",
     }
     _UNSUPPORTED = re.compile(
         rb"\bERROR\b[^\r\n]*pulse save/restore failed "
         rb'error=(?:"reset not supported"|reset not supported)[ \t\r]*$')
 
-    def __init__(self, proc, terminal, stdout_chunks, stderr_chunks, stderr_open):
+    def __init__(self, proc, terminal, stdout_chunks, stderr_chunks, stderr_open,
+                 command_mode=False):
         self.proc = proc
         self.terminal = terminal
         self.stdout_chunks = stdout_chunks
         self.stderr_chunks = stderr_chunks
         self.stderr_open = stderr_open
-        self.command_mode = False
+        self.command_mode = command_mode
 
     def _enter_command_mode(self, deadline):
         os.write(self.terminal, b"\x11")
@@ -144,7 +149,7 @@ class OpenVmmConsole:
         if not self.command_mode:
             self._enter_command_mode(deadline)
         start = len(self.stderr_chunks)
-        os.write(self.terminal, command.encode() + b"\n")
+        os.write(self.terminal, self.COMMANDS.get(command, command).encode() + b"\n")
         while True:
             stderr_closed = not self.stderr_open()
             reply = b"".join(self.stderr_chunks[start:])
