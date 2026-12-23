@@ -2,6 +2,7 @@
 """Verify machine launch topologies, catalog rules and guest helpers."""
 
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -15,7 +16,10 @@ from machine import suite
 from machine.suite import ROOT, launch_command
 
 TESTS = sorted((ROOT / "tests/machine").glob("*/*.c"))
-PREFIXES = {"acpi": "ACPI", "pci": "PCIE"}
+PREFIXES = {"acpi": "ACPI", "fwcfg": "FWCFG", "ioapic": "IOAPIC", "legacy": "LEGACY",
+            "pci": "PCIE", "pv": "PV", "smbios": "SMBIOS"}
+DOCUMENTS = set(re.findall(r'^#define MACHINE_\w+ "([^"]+)"$',
+                           (ROOT / "include/machine/spec.h").read_text(), re.MULTILINE))
 
 
 class LaunchTests(unittest.TestCase):
@@ -216,7 +220,7 @@ class CatalogTests(unittest.TestCase):
                 name = path.stem.split("_")[0].upper()
                 self.assertTrue(name.startswith(PREFIXES[path.parent.name]))
                 self.assertIn(name, catalog)
-                self.assertIn(catalog[name][1], ("ACPI-6.6", "PCIe-6.4", "PCIFW-3.3"))
+                self.assertIn(catalog[name][1], DOCUMENTS)
 
     def test_build_compiles_every_test(self):
         sources = suite.build(ROOT).sources(ROOT)
