@@ -46,9 +46,11 @@ On QEMU the virtio-rng function also loads a 2 KiB Expansion ROM that the runner
 
 ## Host actions
 
-Some tests need another topology or an action from the host, such as hot plug, a power button press or save and restore. They carry a Python sidecar beside their source with the same ID. A sidecar may add kernel parameters, change the VMM command line and run host actions through `ch-remote` or QMP. The guest asks for an action with a `machine-host ACTION` console line and checks the effect itself, so verdicts still come only from the guest.
+Some tests need another topology or an action from the host, such as hot plug, a power button press or save and restore. They carry a Python sidecar beside their source with the same ID. A sidecar may add kernel parameters, change the VMM command line and run host actions through `ch-remote`, QMP or the OpenVMM console. The guest asks for an action with a `machine-host ACTION` console line and checks the effect itself, so verdicts still come only from the guest.
 
-A test reports SKIP when its sidecar does not support the VMM or a host tool is missing. The runner looks for tools such as `ch-remote` and `qemu-img` next to the VMM executable and then in `PATH`. OpenVMM runs sidecars that change the topology, but the runner has no control channel for host actions on it yet.
+A test reports SKIP when its sidecar does not support the VMM or a host tool is missing. The runner looks for tools such as `ch-remote` and `qemu-img` next to the VMM executable and then in `PATH`. On OpenVMM the runner can press the power button, pause, resume and save and restore device state.
+
+Tests that restart the guest use the power button as well. The sidecar presses it in every boot after the first, which tells the guest that it has been restarted.
 
 ## Running tests
 
@@ -58,7 +60,8 @@ A test reports SKIP when its sidecar does not support the VMM or a host tool is 
 | FWCFG | QEMU firmware configuration device | [tests/machine/fwcfg](../../tests/machine/fwcfg) |
 | IOAPIC | I/O APIC | [tests/machine/ioapic](../../tests/machine/ioapic) |
 | LEGACY | PIC, PIT, RTC, UART, keyboard controller, ISA DMA and debug ports | [tests/machine/legacy](../../tests/machine/legacy) |
-| PCIE | PCI Express configuration space, ECAM, BARs, link, power and reset | [tests/machine/pci](../../tests/machine/pci) |
+| PCIE | PCI Express configuration space, ECAM, BARs, link, power, reset, interrupts, errors and virtual functions | [tests/machine/pci](../../tests/machine/pci) |
+| PL | Arm PrimeCell UART, clock and GPIO | [tests/machine/primecell](../../tests/machine/primecell) |
 | PV | pvpanic and pvmemcontrol | [tests/machine/pv](../../tests/machine/pv) |
 | SMBIOS | SMBIOS entry points and structures | [tests/machine/smbios](../../tests/machine/smbios) |
 
