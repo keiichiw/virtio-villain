@@ -18,6 +18,10 @@
 #define MACHINE_8254 "Intel-8254"
 #define MACHINE_PC16550D "TI-PC16550D"
 #define MACHINE_MC146818A "Motorola-MC146818A"
+/* Arm PrimeCell technical reference manuals */
+#define MACHINE_PL011 "Arm-DDI0183"
+#define MACHINE_PL031 "Arm-DDI0224"
+#define MACHINE_PL061 "Arm-DDI0190"
 /* https://wiki.osdev.org for PC devices without a datasheet at hand */
 #define MACHINE_OSDEV "OSDev"
 /* Cloud Hypervisor documents and sources for devices without a specification */

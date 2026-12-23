@@ -18,7 +18,7 @@ from machine.suite import ROOT, launch_command
 
 TESTS = sorted((ROOT / "tests/machine").glob("*/*.c"))
 PREFIXES = {"acpi": "ACPI", "fwcfg": "FWCFG", "ioapic": "IOAPIC", "legacy": "LEGACY",
-            "pci": "PCIE", "pv": "PV", "smbios": "SMBIOS"}
+            "pci": "PCIE", "primecell": "PL", "pv": "PV", "smbios": "SMBIOS"}
 DOCUMENTS = set(re.findall(r'^#define MACHINE_\w+ "([^"]+)"$',
                            (ROOT / "include/machine/spec.h").read_text(), re.MULTILINE))
 
