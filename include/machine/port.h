@@ -43,10 +43,19 @@
 #define PCI_EXP_TYPE_PCI_BRIDGE 0x8
 #define PCI_EXP_TYPE_RC_ENDPOINT 0x9
 #define PCI_EXP_TYPE_RC_EVENT_COLLECTOR 0xa
+#define PCI_EXP_DEVCAP 0x04
+#define PCI_EXP_DEVCAP_FLR 0x10000000
+#define PCI_EXP_DEVCTL 0x08
+#define PCI_EXP_DEVCTL_FLR 0x8000
+#define PCI_EXP_DEVSTA 0x0a
+#define PCI_EXP_DEVSTA_TRPND 0x0020
 #define PCI_EXP_LNKCAP 0x0c
 #define PCI_EXP_LNKCAP_SPEED 0x0000000f
 #define PCI_EXP_LNKCAP_WIDTH 0x000003f0
 #define PCI_EXP_LNKCAP_DLLLA 0x00100000
+#define PCI_EXP_LNKCTL 0x10
+#define PCI_EXP_LNKCTL_LD 0x0010
+#define PCI_EXP_LNKCTL_RL 0x0020
 #define PCI_EXP_LNKSTA 0x12
 #define PCI_EXP_LNKSTA_SPEED 0x000f
 #define PCI_EXP_LNKSTA_WIDTH 0x03f0
@@ -84,10 +93,17 @@
 #define PCI_EXP_SLTSTA_RSVDZ 0xfe00
 /* A hot-plug command completes within 1 second, PCIe Base 6.4 section 6.7.3.2. */
 #define PCI_EXP_COMMAND_TIMEOUT_MS 1000
+#define PCI_EXP_RTCTL 0x1c
+#define PCI_EXP_RTCAP 0x1e
+#define PCI_EXP_RTSTA 0x20
+#define PCI_EXP_DEVCAP2 0x24
 #define PCI_EXP_DEVCTL2 0x28
 #define PCI_EXP_DEVCTL2_ARI 0x0020
+#define PCI_EXP_DEVSTA2 0x2a
 #define PCI_EXP_LNKCAP2 0x2c
 #define PCI_EXP_LNKCAP2_SPEEDS 0x000000fe
+#define PCI_EXP_LNKCTL2 0x30
+#define PCI_EXP_LNKSTA2 0x32
 
 /* MSI-X Capability, PCIe Base 6.4 section 7.7.2 */
 #define PCI_MSIX_FLAGS 0x02
@@ -130,5 +146,29 @@ int machine_cfg_read(int fd, unsigned offset, size_t size, uint32_t *value,
                      char *error, size_t error_size);
 int machine_cfg_write(int fd, unsigned offset, size_t size, uint32_t value,
                       char *error, size_t error_size);
+/*
+ * Write value into the bits of mask and keep the other bits as read, read
+ * the register back and restore it. The restore writes every bit as read,
+ * so registers with RW1C bits that may be set need another method.
+ */
+int machine_cfg_try(int fd, unsigned offset, size_t size, uint32_t mask, uint32_t value,
+                    uint32_t *readback, char *error, size_t error_size);
+
+/* Any function with its config file open. express is 0 without a PCI Express Capability. */
+struct machine_express {
+    struct machine_function function;
+    int fd;
+    uint8_t express;
+    uint16_t flags;
+};
+
+int machine_express_functions(struct machine_express **functions, size_t *count,
+                              char *error, size_t error_size);
+void machine_express_release(struct machine_express *functions, size_t count);
+unsigned machine_express_type(const struct machine_express *function);
+/* Return 1 for the Device/Port Types that own the Upstream Port of a Link, 7.5.3.2. */
+int machine_express_upstream(unsigned type);
+/* Return 1 for Root Ports, Switch Downstream Ports and PCI to PCI Express Bridges. */
+int machine_express_downstream(unsigned type);
 
 #endif

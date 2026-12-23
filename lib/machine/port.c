@@ -30,6 +30,92 @@ int machine_cfg_write(int fd, unsigned offset, size_t size, uint32_t value,
     return pci_cfg_write_checked(fd, offset, bytes, size, error, error_size);
 }
 
+int machine_cfg_try(int fd, unsigned offset, size_t size, uint32_t mask, uint32_t value,
+                    uint32_t *readback, char *error, size_t error_size)
+{
+    uint32_t original;
+    if (machine_cfg_read(fd, offset, size, &original, error, error_size) < 0 ||
+        machine_cfg_write(fd, offset, size, (original & ~mask) | (value & mask), error,
+                          error_size) < 0)
+        return -1;
+    int status = machine_cfg_read(fd, offset, size, readback, error, error_size);
+    if (machine_cfg_write(fd, offset, size, original, error, error_size) < 0)
+        return -1;
+    return status;
+}
+
+void machine_express_release(struct machine_express *functions, size_t count)
+{
+    for (size_t i = 0; i < count; ++i)
+        if (functions[i].fd >= 0)
+            close(functions[i].fd);
+    free(functions);
+}
+
+int machine_express_functions(struct machine_express **functions, size_t *count,
+                              char *error, size_t error_size)
+{
+    struct machine_function *list;
+    size_t total, used = 0;
+    if (machine_pci_functions(&list, &total, error, error_size) < 0)
+        return -1;
+    struct machine_express *result = calloc(total ? total : 1, sizeof(*result));
+    int status = result ? 0 : -1;
+    if (!result)
+        snprintf(error, error_size, "cannot allocate the function list");
+    for (size_t i = 0; status == 0 && i < total; ++i) {
+        struct machine_express *function = &result[used];
+        function->function = list[i];
+        function->fd = pci_cfg_open(list[i].path);
+        if (function->fd < 0) {
+            snprintf(error, error_size, "cannot open %s/config: %s", list[i].path,
+                     strerror(errno));
+            status = -1;
+            break;
+        }
+        uint32_t flags = 0;
+        int found = machine_pci_capability(function->fd, PCI_CAP_ID_EXP, &function->express,
+                                           error, error_size);
+        if (found == 1 && machine_cfg_read(function->fd, function->express + PCI_EXP_FLAGS, 2,
+                                           &flags, error, error_size) < 0)
+            found = -1;
+        if (found < 0) {
+            close(function->fd);
+            status = -1;
+            break;
+        }
+        if (!found)
+            function->express = 0;
+        function->flags = (uint16_t)flags;
+        ++used;
+    }
+    free(list);
+    if (status < 0) {
+        machine_express_release(result, used);
+        return -1;
+    }
+    *functions = result;
+    *count = used;
+    return 0;
+}
+
+unsigned machine_express_type(const struct machine_express *function)
+{
+    return (function->flags & PCI_EXP_FLAGS_TYPE) >> 4;
+}
+
+int machine_express_upstream(unsigned type)
+{
+    return type == PCI_EXP_TYPE_ENDPOINT || type == PCI_EXP_TYPE_LEGACY_ENDPOINT ||
+           type == PCI_EXP_TYPE_UPSTREAM || type == PCI_EXP_TYPE_PCIE_BRIDGE;
+}
+
+int machine_express_downstream(unsigned type)
+{
+    return type == PCI_EXP_TYPE_ROOT_PORT || type == PCI_EXP_TYPE_DOWNSTREAM ||
+           type == PCI_EXP_TYPE_PCI_BRIDGE;
+}
+
 void machine_ports_release(struct machine_port *ports, size_t count)
 {
     for (size_t i = 0; i < count; ++i)
