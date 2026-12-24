@@ -72,10 +72,12 @@ HELP_LINES += "virtio-fuzz: Build the Virtio fuzz guest"
 HELP_LINES += "virtio-fuzz-initramfs: Pack the Virtio fuzz guest"
 HELP_LINES += "virtio-perf: Build the Virtio performance guest"
 HELP_LINES += "virtio-perf-initramfs: Pack the Virtio performance guest"
+HELP_LINES += "virtio-oracle: Build the x86-64 Linux userspace Virtio oracle runner with VIRTIO_ORACLE_CATEGORIES"
 HELP_LINES += "virtio-kernel: Build the Virtio kernel with KERNEL_CONFIGS and KERNEL_ARGS"
 HELP_LINES += "selftest-virtio: Run Virtio host tests"
 HELP_LINES += "lint-virtio: Lint Virtio Python"
 HELP_LINES += "clean-virtio: Remove generated Virtio outputs"
+HELP_LINES += "clean-virtio-oracle: Remove generated Virtio oracle runner outputs"
 
 VIRTIO_TARGET = $(TARGET)/virtio
 VIRTIO_OBJDIR = $(VIRTIO_TARGET)/obj
@@ -103,6 +105,42 @@ virtio: virtio-init virtio-initramfs
 virtio-init: $(VIRTIO_TARGET)/init
 virtio-fuzz: $(VIRTIO_TARGET)/fuzz
 virtio-perf: $(VIRTIO_TARGET)/perf
+virtio-oracle: $(VIRTIO_TARGET)/oracle
+
+VIRTIO_ORACLE_CATEGORIES ?= vring packed pci mmio state rng console admin
+VIRTIO_ORACLE_OBJDIR = $(VIRTIO_OBJDIR)/oracle
+VIRTIO_ORACLE_CAT_STAMP = $(VIRTIO_ORACLE_OBJDIR)/.categories
+VIRTIO_ORACLE_CPPFLAGS = -D_GNU_SOURCE -I lib/virtio/oracle -I include -DRIG_TAG='"vv"'
+VIRTIO_ORACLE_WRAPFLAGS = -Wl,--wrap=close,--wrap=usleep,--wrap=virtio_mmio_find,--wrap=virtio_mmio_find_type
+VIRTIO_ORACLE_SRCS = bin/virtio/oracle.c \
+                     lib/virtio/oracle/dev_client.c \
+                     lib/virtio/oracle/memory.c \
+                     lib/virtio/oracle/mmio_bridge.c \
+                     lib/virtio/oracle/pci_emu.c \
+                     lib/virtio/oracle/x86_mmio_decode.c \
+                     lib/virtio/dispatch.c \
+                     lib/virtio/msix_helpers.c lib/virtio/virtio_pci.c \
+                     lib/virtio/virtio_mmio.c lib/virtio/vring.c \
+                     lib/virtio/vring_packed.c lib/rig/pci_cap.c \
+                     lib/rig/platform.c \
+                     $(foreach cat,$(VIRTIO_ORACLE_CATEGORIES),$(wildcard tests/virtio/$(cat)/*.c))
+VIRTIO_ORACLE_OBJS = $(patsubst %.c,$(VIRTIO_ORACLE_OBJDIR)/%.o,$(VIRTIO_ORACLE_SRCS))
+
+.PHONY: virtio-oracle-categories-check
+$(VIRTIO_ORACLE_CAT_STAMP): virtio-oracle-categories-check
+	@mkdir -p $(dir $@)
+	@printf '%s\n' "$(strip $(VIRTIO_ORACLE_CATEGORIES))" > $@.tmp
+	@if cmp -s $@.tmp $@ 2>/dev/null; then rm -f $@.tmp; else mv -f $@.tmp $@; fi
+
+$(VIRTIO_TARGET)/oracle: $(VIRTIO_ORACLE_OBJS) $(VIRTIO_ORACLE_CAT_STAMP)
+	@mkdir -p $(dir $@)
+	$(Q)$(CC) $(CFLAGS) $(LDFLAGS) $(VIRTIO_ORACLE_WRAPFLAGS) -o $@ $(VIRTIO_ORACLE_OBJS) -lpthread
+
+$(VIRTIO_ORACLE_OBJDIR)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(Q)$(CC) $(CFLAGS) -MMD -MP $(VIRTIO_ORACLE_CPPFLAGS) -c -o $@ $<
+
+-include $(patsubst %.c,$(VIRTIO_ORACLE_OBJDIR)/%.d,$(VIRTIO_ORACLE_SRCS))
 
 $(eval $(call rig_archive,virtio-initramfs,$(VIRTIO_TARGET)/init,$(VIRTIO_TARGET)/initramfs.cpio.gz))
 $(eval $(call rig_archive,virtio-fuzz-initramfs,$(VIRTIO_TARGET)/fuzz,$(VIRTIO_TARGET)/fuzz-initramfs.cpio.gz))
@@ -131,8 +169,12 @@ lint-virtio:
 clean-virtio:
 	$(Q)$(PYTHON) -m rig.clean "$(VIRTIO_TARGET)" selftest/virtio/test_lib selftest/virtio/cloud-hypervisor
 
+clean-virtio-oracle:
+	$(Q)$(PYTHON) -m rig.clean "$(VIRTIO_TARGET)/oracle" "$(VIRTIO_ORACLE_OBJDIR)"
+
 .PHONY: virtio virtio-init virtio-initramfs virtio-fuzz virtio-fuzz-initramfs \
-        virtio-perf virtio-perf-initramfs virtio-kernel selftest-virtio lint-virtio clean-virtio
+        virtio-perf virtio-perf-initramfs virtio-oracle virtio-kernel \
+        selftest-virtio lint-virtio clean-virtio clean-virtio-oracle
 
 SELFTESTS += selftest-mshv
 LINTS += lint-mshv
