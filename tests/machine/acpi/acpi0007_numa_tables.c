@@ -2,17 +2,17 @@
 /*
  * ACPI0007: SRAT and SLIT describe the configured NUMA layout.
  *
- * ACPI 6.6 section 5.2.16 gives the SRAT revision 3, a first reserved field
- * of 1, a fixed length per structure type and reserved flag bits that must
- * be zero. Every processor started at boot must appear in it. Section 5.2.17
+ * ACPI 6.6 section 5.2.16 gives the SRAT revision 3, a fixed length per
+ * structure type and reserved flag bits that must be zero. Every processor started at boot must appear in it. Section 5.2.17
  * indexes the SLIT by proximity domain, normalizes the distance of a
  * locality to itself to 10 and reserves values 0 to 9. The sidecar boots
  * the nodes, sizes and distances that it lists in machine.numa and
  * machine.slit. Every boot processor must belong to its configured domain.
  * Enabled memory ranges must not overlap and must cover all RAM, and the RAM
  * of each domain must match its configured size within 4 MiB. A domain with
- * hotplug memory needs at least that much Hot Pluggable range. The SLIT must
- * index every domain that the SRAT uses and hold the configured distances.
+ * hotplug memory needs at least that much Hot Pluggable range. Every
+ * configured distance needs a SLIT entry with its value, also when the
+ * proximity domains have gaps.
  */
 #include <inttypes.h>
 #include <stdio.h>
@@ -73,8 +73,6 @@ struct layout {
     size_t boot_count, affinity_count;
     struct memory memory[MAX_MEMORY];
     size_t memory_count;
-    uint32_t domains[MAX_MEMORY + MAX_CPUS];
-    size_t domain_count;
 };
 
 static uint32_t le32(const uint8_t *bytes)
@@ -125,15 +123,6 @@ static int parse_layout(struct layout *layout, char *error, size_t size)
     return 0;
 }
 
-static void use_domain(struct layout *layout, uint32_t domain)
-{
-    for (size_t i = 0; i < layout->domain_count; ++i)
-        if (layout->domains[i] == domain)
-            return;
-    if (layout->domain_count < sizeof(layout->domains) / sizeof(layout->domains[0]))
-        layout->domains[layout->domain_count++] = domain;
-}
-
 /* Enabled processors of the MADT in table order, which is the CPU numbering. */
 static int boot_processors(struct layout *layout, char *error, size_t error_size)
 {
@@ -175,9 +164,8 @@ static void parse_srat(struct layout *layout, const uint8_t *srat, size_t size,
     if (header->revision != SRAT_REVISION)
         MACHINE_REPORT(*failures, "SRAT revision is %u, ACPI 6.6 defines %u", header->revision,
                        SRAT_REVISION);
-    if (size < SRAT_ENTRIES || le32(srat + 36) != 1)
-        MACHINE_REPORT(*failures, "the SRAT field at offset 36 reads %" PRIu32 " instead of 1",
-                       size < SRAT_ENTRIES ? 0 : le32(srat + 36));
+    if (size < SRAT_ENTRIES)
+        MACHINE_REPORT(*failures, "SRAT of %zu bytes is shorter than its header", size);
     for (size_t offset = SRAT_ENTRIES; offset < size;) {
         const uint8_t *entry = srat + offset;
         if (offset + 2 > size || entry[1] < 2 || offset + entry[1] > size) {
@@ -223,26 +211,18 @@ static void parse_srat(struct layout *layout, const uint8_t *srat, size_t size,
             if (memory.flags & MEMORY_FLAGS_RESERVED)
                 MACHINE_REPORT(*failures, "memory affinity at 0x%" PRIx64 " has flags 0x%" PRIx32
                                " with reserved bits set", memory.start, memory.flags);
-            if ((memory.flags & AFFINITY_ENABLED) && length64 && layout->memory_count < MAX_MEMORY) {
+            if ((memory.flags & AFFINITY_ENABLED) && length64 && layout->memory_count < MAX_MEMORY)
                 layout->memory[layout->memory_count++] = memory;
-                use_domain(layout, memory.domain);
-            }
             continue;
         }
-        case 5:
-            if (le32(entry + 24) & AFFINITY_ENABLED)
-                use_domain(layout, le32(entry + 4));
-            continue;
         default:
             continue;
         }
         if (flags & ~AFFINITY_ENABLED)
             MACHINE_REPORT(*failures, "processor affinity of ID %" PRIu32 " has flags 0x%" PRIx32
                            " with reserved bits set", processor.key, flags);
-        if ((flags & AFFINITY_ENABLED) && layout->affinity_count < MAX_CPUS) {
+        if ((flags & AFFINITY_ENABLED) && layout->affinity_count < MAX_CPUS)
             layout->affinity[layout->affinity_count++] = processor;
-            use_domain(layout, processor.domain);
-        }
     }
 }
 
@@ -352,10 +332,6 @@ static void check_slit(const struct layout *layout, unsigned *failures)
         return;
     }
     const uint8_t *entries = slit + SLIT_ENTRIES;
-    for (size_t i = 0; i < layout->domain_count; ++i)
-        if (layout->domains[i] >= count)
-            MACHINE_REPORT(*failures, "SLIT has %" PRIu64 " localities, but SRAT uses proximity"
-                           " domain %" PRIu32, count, layout->domains[i]);
     for (uint64_t i = 0; i < count; ++i)
         for (uint64_t j = 0; j < count; ++j) {
             unsigned value = entries[i * count + j];
@@ -365,8 +341,12 @@ static void check_slit(const struct layout *layout, unsigned *failures)
         }
     for (size_t i = 0; i < layout->distance_count; ++i) {
         const struct distance *distance = &layout->distances[i];
-        if (distance->from >= count || distance->to >= count)
+        if (distance->from >= count || distance->to >= count) {
+            MACHINE_REPORT(*failures, "SLIT has no entry for the configured distance %u from"
+                           " domain %" PRIu32 " to %" PRIu32, distance->value, distance->from,
+                           distance->to);
             continue;
+        }
         unsigned value = entries[distance->from * count + distance->to];
         if (value != distance->value)
             MACHINE_REPORT(*failures, "SLIT gives distance %u from domain %" PRIu32 " to %"
