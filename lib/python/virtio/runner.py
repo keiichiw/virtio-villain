@@ -1046,7 +1046,10 @@ def main(argv=None):
 
 
 def entry(argv):
-    """Run the tests, or print a verified kernel path for fetch-kernel."""
+    """Run the tests, or dispatch oracle / fetch-kernel subcommands."""
+    if argv[:1] == ["oracle"]:
+        from virtio import oracle as oracle_runner
+        return oracle_runner.main(argv[1:])
     if argv[:1] == ["fetch-kernel"]:
         try:
             print(fetch_kernel())
