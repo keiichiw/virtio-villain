@@ -79,18 +79,27 @@ struct acpi_gas {
 
 /* ACPI 6.6 Table 5.10 Fixed ACPI Description Table Fixed Feature Flags */
 #define ACPI_FADT_PWR_BUTTON (1u << 4)
+#define ACPI_FADT_SLP_BUTTON (1u << 5)
+#define ACPI_FADT_FIX_RTC (1u << 6)
 #define ACPI_FADT_TMR_VAL_EXT (1u << 8)
 #define ACPI_FADT_RESET_REG_SUP (1u << 10)
 #define ACPI_FADT_HW_REDUCED_ACPI (1u << 20)
+
+/* ACPI 6.6 Table 5.11 IA-PC Boot Architecture Flags */
+#define ACPI_BOOT_8042 0x0002
+#define ACPI_BOOT_NO_CMOS_RTC 0x0020
+#define ACPI_BOOT_RESERVED 0xffc0
 
 /* ACPI 6.6 Table 5.9 fields that tests use. Fields beyond the table length read zero. */
 struct machine_fadt {
     uint32_t length, flags, firmware_ctrl, dsdt;
     uint64_t x_firmware_ctrl, x_dsdt;
-    uint32_t pm1a_event, pm1a_control, pm_timer;
+    uint32_t pm1a_event, pm1a_control, pm_timer, gpe0, gpe1;
     uint8_t pm1_event_length, pm1_control_length, pm_timer_length, reset_value;
+    uint8_t gpe0_length, gpe1_length, gpe1_base, century;
+    uint16_t boot_flags;
     struct acpi_gas reset, x_pm1a_event, x_pm1a_control, x_pm_timer, sleep_control,
-        sleep_status;
+        sleep_status, x_gpe0, x_gpe1;
 };
 
 int machine_fadt_read(struct machine_fadt *fadt, char *error, size_t error_size);

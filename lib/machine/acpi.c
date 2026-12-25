@@ -238,9 +238,16 @@ int machine_fadt_read(struct machine_fadt *fadt, char *error, size_t error_size)
     fadt_copy(table, size, 56, &fadt->pm1a_event, 4);
     fadt_copy(table, size, 64, &fadt->pm1a_control, 4);
     fadt_copy(table, size, 76, &fadt->pm_timer, 4);
+    fadt_copy(table, size, 80, &fadt->gpe0, 4);
+    fadt_copy(table, size, 84, &fadt->gpe1, 4);
     fadt_copy(table, size, 88, &fadt->pm1_event_length, 1);
     fadt_copy(table, size, 89, &fadt->pm1_control_length, 1);
     fadt_copy(table, size, 91, &fadt->pm_timer_length, 1);
+    fadt_copy(table, size, 92, &fadt->gpe0_length, 1);
+    fadt_copy(table, size, 93, &fadt->gpe1_length, 1);
+    fadt_copy(table, size, 94, &fadt->gpe1_base, 1);
+    fadt_copy(table, size, 108, &fadt->century, 1);
+    fadt_copy(table, size, 109, &fadt->boot_flags, 2);
     fadt_copy(table, size, 112, &fadt->flags, 4);
     fadt_copy(table, size, 116, &fadt->reset, sizeof(fadt->reset));
     fadt_copy(table, size, 128, &fadt->reset_value, 1);
@@ -249,6 +256,8 @@ int machine_fadt_read(struct machine_fadt *fadt, char *error, size_t error_size)
     fadt_copy(table, size, 148, &fadt->x_pm1a_event, sizeof(fadt->x_pm1a_event));
     fadt_copy(table, size, 172, &fadt->x_pm1a_control, sizeof(fadt->x_pm1a_control));
     fadt_copy(table, size, 208, &fadt->x_pm_timer, sizeof(fadt->x_pm_timer));
+    fadt_copy(table, size, 220, &fadt->x_gpe0, sizeof(fadt->x_gpe0));
+    fadt_copy(table, size, 232, &fadt->x_gpe1, sizeof(fadt->x_gpe1));
     fadt_copy(table, size, 244, &fadt->sleep_control, sizeof(fadt->sleep_control));
     fadt_copy(table, size, 256, &fadt->sleep_status, sizeof(fadt->sleep_status));
     free(table);
