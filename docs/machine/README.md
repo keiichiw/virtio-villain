@@ -1,6 +1,6 @@
 # Machine
 
-The Machine suite tests the platform that a VMM emulates around its devices. It checks ACPI tables, PCI Express configuration space, ECAM and BAR decoding against ACPI 6.6, the PCI Express Base Specification 6.4 and the PCI Firmware Specification 3.3. It boots x86_64 and ARM64 guests on Cloud Hypervisor, OpenVMM and QEMU with KVM.
+The Machine suite tests the platform that a VMM emulates around its devices. It checks ACPI, PCI Express, SMBIOS, interrupt controllers, legacy PC devices and paravirtual devices against their public specifications, such as ACPI 6.6, the PCI Express Base Specification 6.4, the PCI Firmware Specification 3.3 and SMBIOS 3.10. It boots x86_64 and ARM64 guests on Cloud Hypervisor, OpenVMM and QEMU with KVM.
 
 ```sh
 make machine
@@ -52,12 +52,19 @@ A test reports SKIP when its sidecar does not support the VMM or a host tool is 
 
 | Prefix | Category | Sources |
 | --- | --- | --- |
-| ACPI | ACPI tables | [tests/machine/acpi](../../tests/machine/acpi) |
-| PCIE | PCI Express configuration space, ECAM and BARs | [tests/machine/pci](../../tests/machine/pci) |
+| ACPI | ACPI tables, fixed hardware and devices | [tests/machine/acpi](../../tests/machine/acpi) |
+| FWCFG | QEMU firmware configuration device | [tests/machine/fwcfg](../../tests/machine/fwcfg) |
+| IOAPIC | I/O APIC | [tests/machine/ioapic](../../tests/machine/ioapic) |
+| LEGACY | PIC, PIT, RTC, UART, keyboard controller, ISA DMA and debug ports | [tests/machine/legacy](../../tests/machine/legacy) |
+| PCIE | PCI Express configuration space, ECAM, BARs, link, power and reset | [tests/machine/pci](../../tests/machine/pci) |
+| PV | pvpanic and pvmemcontrol | [tests/machine/pv](../../tests/machine/pv) |
+| SMBIOS | SMBIOS entry points and structures | [tests/machine/smbios](../../tests/machine/smbios) |
 
 Use `./run machine --list` for all IDs and their specification references. Omitting IDs runs all tests. `-j N` runs N VMs in parallel and `-c` shows the console of one VM at a time.
 
 BAR tests use driverless functions with an MSI-X table in a memory BAR. The guest writes the Message Data of table entry 0 through `/dev/mem` and reads it back to find where a BAR decodes. This needs no device protocol. A test reports SKIP when the VM offers no such function.
+
+PV0002 needs a Cloud Hypervisor build with the `pvmemcontrol` feature and reports SKIP otherwise.
 
 A test fails when the VMM exits, the guest kernel panics or the deadline expires before the test reports its [verdict](../test-results.md). Reports and console logs are kept under `target/machine/appliance/results/TIMESTAMP-ID/` unless `--output` selects another new directory.
 
